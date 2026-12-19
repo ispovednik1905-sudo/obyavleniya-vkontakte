@@ -10,38 +10,79 @@ import PrivacyPage from './pages/PrivacyPage';
 
 type Tab = 'search' | 'create' | 'profile' | 'admin';
 
-function readDetailId(): number | null {
-  const raw = new URLSearchParams(window.location.search).get('listing');
+function readHashParams(): URLSearchParams {
+  if (typeof window === 'undefined') return new URLSearchParams();
+  return new URLSearchParams(window.location.hash.replace(/^#/, ''));
+}
+
+function writeHash(mutate: (params: URLSearchParams) => void, mode: 'push' | 'replace') {
+  const params = readHashParams();
+  mutate(params);
+  const url = new URL(window.location.href);
+  url.hash = params.toString() ? `#${params.toString()}` : '';
+  const target = `${url.pathname}${url.search}${url.hash}`;
+  if (mode === 'push') window.history.pushState({}, '', target);
+  else window.history.replaceState({}, '', target);
+}
+
+export function readDetailId(): number | null {
+  const raw = readHashParams().get('listing');
   if (!raw) return null;
   const parsed = Number(raw);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-function clearListingParam() {
-  const url = new URL(window.location.href);
-  url.searchParams.delete('listing');
-  window.history.replaceState({}, '', url);
+export function readProfileUserId(): string | undefined {
+  const raw = readHashParams().get('user');
+  return raw && /^\d{1,30}$/.test(raw) ? raw : undefined;
+}
+
+export function openListingHash(id: number) {
+  writeHash((params) => {
+    params.set('listing', String(id));
+  }, 'push');
+}
+
+export function clearListingParam() {
+  writeHash((params) => {
+    params.delete('listing');
+  }, 'replace');
+}
+
+export function openSellerHash(sellerId: string) {
+  writeHash((params) => {
+    params.delete('listing');
+    params.set('user', sellerId);
+  }, 'push');
 }
 
 export default function App() {
   const demoMode = DEMO_MODE;
-  const [tab, setTab] = useState<Tab>('search');
+  const [tab, setTab] = useState<Tab>(() => (readProfileUserId() ? 'profile' : 'search'));
   const [detailId, setDetailId] = useState<number | null>(() => readDetailId());
-  const [profileUserId, setProfileUserId] = useState<string | undefined>(undefined);
+  const [profileUserId, setProfileUserId] = useState<string | undefined>(() =>
+    readProfileUserId()
+  );
   const [privacyOpen, setPrivacyOpen] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const explicitUser = params.get('user');
-    if (explicitUser) {
-      setProfileUserId(explicitUser);
-      setTab('profile');
-    } else if (window.location.pathname.includes('/profile')) {
-      setTab('profile');
-    }
-    const onPopState = () => setDetailId(readDetailId());
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    const sync = () => {
+      const nextDetail = readDetailId();
+      setDetailId(nextDetail);
+      const nextUser = readProfileUserId();
+      if (nextUser) {
+        setProfileUserId(nextUser);
+        if (!nextDetail) setTab('profile');
+      } else {
+        setProfileUserId(undefined);
+      }
+    };
+    window.addEventListener('hashchange', sync);
+    window.addEventListener('popstate', sync);
+    return () => {
+      window.removeEventListener('hashchange', sync);
+      window.removeEventListener('popstate', sync);
+    };
   }, []);
 
   const navigate = useCallback((next: Tab) => {
@@ -49,14 +90,15 @@ export default function App() {
     setPrivacyOpen(false);
     if (next !== 'profile') setProfileUserId(undefined);
     setTab(next);
-    clearListingParam();
+    writeHash((params) => {
+      params.delete('listing');
+      if (next !== 'profile') params.delete('user');
+    }, 'replace');
   }, []);
 
   const openListing = useCallback((id: number) => {
     setDetailId(id);
-    const url = new URL(window.location.href);
-    url.searchParams.set('listing', String(id));
-    window.history.pushState({}, '', url);
+    openListingHash(id);
   }, []);
 
   const closeDetail = useCallback(() => {
@@ -69,7 +111,7 @@ export default function App() {
     setPrivacyOpen(false);
     setProfileUserId(sellerId);
     setTab('profile');
-    clearListingParam();
+    openSellerHash(sellerId);
   }, []);
 
   return (

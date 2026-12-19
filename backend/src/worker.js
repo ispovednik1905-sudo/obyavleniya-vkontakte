@@ -4,6 +4,7 @@ import { createVkClient } from './vk.js';
 import { createMaxClient } from './max.js';
 import { createMediaStorage } from './upload.js';
 import { cleanupPublishQueue, processPublishQueue } from './publish-queue.js';
+import { cleanupOrphanMedia, runRetention } from './maintenance.js';
 
 const config = loadConfig();
 const pool = createPool(config);
@@ -17,36 +18,60 @@ const storage = createMediaStorage({ config });
 
 const ctx = { pool, config, vk, max, storage };
 
-let running = false;
 let stopping = false;
-let cleanupTimer = null;
+let currentWork = Promise.resolve();
+const running = new Set();
 
-async function tick() {
-  if (running || stopping) return;
-  running = true;
-  try {
-    await processPublishQueue(ctx);
-  } catch (error) {
-    console.error('Publish queue error:', error?.message || error);
-  } finally {
-    running = false;
-  }
-}
-
-async function cleanup() {
-  if (stopping) return;
-  try {
-    const result = await cleanupPublishQueue(ctx);
-    if (result.recovered || result.retried) {
-      console.log('Publish queue cleanup:', result);
+function runTask(key, name, task) {
+  if (stopping || running.has(key)) return;
+  running.add(key);
+  currentWork = currentWork.then(async () => {
+    try {
+      if (!stopping) await task();
+    } catch (error) {
+      console.error(`${name} error:`, error?.message || error);
+    } finally {
+      running.delete(key);
     }
-  } catch (error) {
-    console.error('Publish queue cleanup error:', error?.message || error);
-  }
+  });
 }
 
-const loop = setInterval(tick, config.queue.pollIntervalMs);
-cleanupTimer = setInterval(cleanup, config.queue.cleanupIntervalMs);
+const timers = [
+  setInterval(
+    () => runTask('queue', 'Publish queue', () => processPublishQueue(ctx)),
+    config.queue.pollIntervalMs
+  ),
+  setInterval(
+    () =>
+      runTask('cleanup', 'Publish queue cleanup', async () => {
+        const result = await cleanupPublishQueue(ctx);
+        if (result.recovered || result.retried || result.reconciled) {
+          console.log('Publish queue cleanup:', result);
+        }
+      }),
+    config.queue.cleanupIntervalMs
+  ),
+  setInterval(
+    () =>
+      runTask('media', 'Media cleanup', async () => {
+        const result = await cleanupOrphanMedia(ctx);
+        if (result.removedAssets || result.removedFiles) {
+          console.log('Media cleanup:', result);
+        }
+      }),
+    config.maintenance.mediaCleanupIntervalMs
+  ),
+  setInterval(
+    () =>
+      runTask('retention', 'Retention', async () => {
+        const result = await runRetention(ctx);
+        if (result.syncLogs || result.webhookEvents || result.usageDaily || result.adminActions) {
+          console.log('Retention cleanup:', result);
+        }
+      }),
+    config.maintenance.retentionIntervalMs
+  ),
+];
 
 let shuttingDown = false;
 async function shutdown(signal) {
@@ -54,9 +79,9 @@ async function shutdown(signal) {
   shuttingDown = true;
   stopping = true;
   console.log(`Worker received ${signal}, shutting down`);
-  clearInterval(loop);
-  clearInterval(cleanupTimer);
+  for (const timer of timers) clearInterval(timer);
   try {
+    await currentWork;
     await pool.end();
   } finally {
     process.exit(0);
@@ -69,4 +94,4 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 console.log(
   `Publish worker started (maxCrosspost=${config.maxCrosspostEnabled}, poll=${config.queue.pollIntervalMs}ms)`
 );
-void tick();
+runTask('queue', 'Publish queue', () => processPublishQueue(ctx));

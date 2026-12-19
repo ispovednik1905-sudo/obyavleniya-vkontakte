@@ -2,7 +2,7 @@
 import path from 'node:path';
 import { loadListingMedia } from './listing-media.js';
 import { buildVkPostText, loadListingForPublish } from './publish.js';
-import { buildMaxAttachments, buildMaxPostText, maxProfileUrl } from './max.js';
+import { buildMaxAttachments, buildMaxPostText, miniAppProfileUrl } from './max.js';
 import { backendMessages } from './i18n/ru.js';
 
 export const QUEUE_STATUS = {
@@ -138,7 +138,7 @@ async function publishToMax(job, ctx) {
   const attachments = buildMaxAttachments({
     imageTokens: tokens,
     miniAppUrl: config.vkMiniAppUrl,
-    sellerUrl: maxProfileUrl(listing.user_id),
+    sellerUrl: miniAppProfileUrl(config.vkMiniAppUrl, listing.user_id),
   });
   const published = await max.publish({
     chatId: config.maxPublishChatId,
@@ -192,9 +192,20 @@ async function deletePlatformPost(job, ctx) {
   throw new Error(`Unknown platform: ${job.platform}`);
 }
 
+async function setPendingActionSyncState(pool, listingId) {
+  await pool.query(
+    "UPDATE listings SET sync_status = 'deleting' WHERE id = $1 AND status = 'deleting'",
+    [listingId]
+  );
+  await pool.query(
+    "UPDATE listings SET sync_status = 'hidden' WHERE id = $1 AND status IN ('hidden', 'blocked')",
+    [listingId]
+  );
+}
+
 async function afterComplete(job, ctx) {
   if (job.action === 'publish') return;
-  const { pool } = ctx;
+  const { pool, config } = ctx;
   const stats = await pool.query(
     `SELECT COUNT(*)::int AS total,
             COUNT(*) FILTER (WHERE status = 'done')::int AS done,
@@ -207,25 +218,40 @@ async function afterComplete(job, ctx) {
   const outcome = evaluateCompletion({ done, failed, total });
 
   if (outcome === 'failed') {
-    await pool.query("UPDATE listings SET sync_status = 'deleting' WHERE id = $1 AND status = 'deleting'", [
-      job.listing_id,
-    ]);
-    await pool.query("UPDATE listings SET sync_status = 'hidden' WHERE id = $1 AND status = 'hidden'", [
-      job.listing_id,
-    ]);
+    await setPendingActionSyncState(pool, job.listing_id);
     return;
   }
 
   if (outcome !== 'complete') return;
 
   if (job.on_complete === 'remove') {
-    await pool.query('DELETE FROM listings WHERE id = $1', [job.listing_id]);
+    const maxCrosspostEnabled = Boolean(config?.maxCrosspostEnabled);
+    const deleted = await pool.query(
+      `DELETE FROM listings l
+       WHERE l.id = $1
+         AND l.status = 'deleting'
+         AND l.vk_post_id IS NULL
+         AND (l.max_message_id IS NULL OR $2::boolean = FALSE)
+         AND NOT EXISTS (
+           SELECT 1 FROM publish_queue q
+           WHERE q.listing_id = l.id AND q.action = 'delete' AND q.status <> 'done'
+         )
+       RETURNING l.id`,
+      [job.listing_id, maxCrosspostEnabled]
+    );
+    if (!deleted.rows.length) {
+      await setPendingActionSyncState(pool, job.listing_id);
+    }
     return;
   }
 
-  await pool.query("UPDATE listings SET status = 'hidden', sync_status = 'hidden' WHERE id = $1", [
-    job.listing_id,
-  ]);
+  await pool.query(
+    `UPDATE listings
+     SET sync_status = CASE WHEN status = 'deleting' THEN 'deleting' ELSE 'hidden' END,
+         status = CASE WHEN status IN ('blocked', 'deleting') THEN status ELSE 'hidden' END
+     WHERE id = $1`,
+    [job.listing_id]
+  );
 }
 
 function retryDelay(job, config, error) {
@@ -270,6 +296,8 @@ async function failJob(job, error, ctx) {
   }
 
   if (job.action === 'delete' || job.action === 'hide') {
+    await setPendingActionSyncState(pool, job.listing_id);
+    if (!terminal) return;
     const reason = `${job.platform}_${job.action}_failed`;
     await recordLog(pool, {
       sourceId: job.listing_id,
@@ -277,12 +305,6 @@ async function failJob(job, error, ctx) {
       status: 'error',
       error: `${reason}: ${message}`,
     });
-    await pool.query("UPDATE listings SET sync_status = 'deleting' WHERE id = $1 AND status = 'deleting'", [
-      job.listing_id,
-    ]);
-    await pool.query("UPDATE listings SET sync_status = 'hidden' WHERE id = $1 AND status = 'hidden'", [
-      job.listing_id,
-    ]);
   }
 }
 
@@ -338,7 +360,11 @@ export async function processPublishQueue(ctx, { limit = 20 } = {}) {
 }
 
 export async function cleanupPublishQueue(ctx) {
-  const { pool } = ctx;
+  const { pool, config } = ctx;
+  const maxCrosspostEnabled = Boolean(config?.maxCrosspostEnabled);
+  const actionConfig = { ...(config || {}), maxCrosspostEnabled };
+  let reconciled = 0;
+  let recovered = 0;
 
   await pool.query(
     `UPDATE publish_queue
@@ -346,33 +372,17 @@ export async function cleanupPublishQueue(ctx) {
      WHERE status = 'processing' AND updated_at < NOW() - INTERVAL '15 minutes'`
   );
 
-  const orphaned = await pool.query(
-    `SELECT l.id FROM listings l
-     WHERE l.sync_status = 'deleting'
-       AND NOT EXISTS (
-         SELECT 1 FROM publish_queue q
-         WHERE q.listing_id = l.id AND q.action = 'delete' AND q.status <> 'done'
-       )`
-  );
-  for (const row of orphaned.rows) {
-    await recordLog(pool, {
-      sourceId: row.id,
-      targetPlatform: 'vk',
-      status: 'error',
-      error: 'cron_delete_recovered: all platform deletes finished, removing record',
-    });
-    await pool.query('DELETE FROM listings WHERE id = $1', [row.id]);
-  }
-
   const failed = await pool.query(
     `SELECT q.id, q.listing_id, q.platform, q.action, q.last_error
      FROM publish_queue q
      JOIN listings l ON l.id = q.listing_id
      WHERE q.status = 'failed'
        AND q.action IN ('delete', 'hide')
-       AND l.sync_status IN ('deleting', 'hidden')
+       AND (l.sync_status IN ('deleting', 'hidden') OR l.status IN ('deleting', 'hidden', 'blocked'))
+       AND ($1::boolean OR q.platform <> 'max')
        AND q.updated_at < NOW() - INTERVAL '1 hour'
-     LIMIT 50`
+     LIMIT 50`,
+    [maxCrosspostEnabled]
   );
   for (const row of failed.rows) {
     await recordLog(pool, {
@@ -382,16 +392,132 @@ export async function cleanupPublishQueue(ctx) {
       error: `cron_retry_${row.platform}_${row.action}_failed: ${row.last_error || 'unknown error'}`,
     });
     await pool.query(
-      `UPDATE publish_queue
+      `UPDATE publish_queue q
        SET status = 'pending', attempts = 0, next_retry_at = NOW(), updated_at = NOW()
-       WHERE id = $1`,
+       WHERE q.id = $1
+         AND NOT EXISTS (
+           SELECT 1 FROM publish_queue other
+           WHERE other.listing_id = q.listing_id
+             AND other.platform = q.platform
+             AND other.action = q.action
+             AND other.status = 'pending'
+         )`,
       [row.id]
     );
   }
 
+  const missingPublish = await pool.query(
+    `SELECT l.id
+     FROM listings l
+     WHERE l.status = 'pending'
+       AND l.moderation_status = 'approved'
+       AND l.vk_post_id IS NULL
+       AND l.created_at < NOW() - INTERVAL '2 minutes'
+       AND NOT EXISTS (
+         SELECT 1 FROM publish_queue q
+         WHERE q.listing_id = l.id AND q.action = 'publish' AND q.status <> 'done'
+       )
+     LIMIT 100`
+  );
+  for (const row of missingPublish.rows) {
+    await enqueuePublishTasks(pool, row.id, actionConfig);
+    reconciled += 1;
+  }
+
+  const hidden = await pool.query(
+    `SELECT l.id, l.vk_post_id, l.max_message_id
+     FROM listings l
+     WHERE l.status = 'hidden'
+       AND (l.vk_post_id IS NOT NULL OR ($1::boolean AND l.max_message_id IS NOT NULL))
+       AND NOT EXISTS (
+         SELECT 1 FROM publish_queue q
+         WHERE q.listing_id = l.id
+           AND q.action IN ('hide', 'delete')
+           AND q.status <> 'done'
+           AND ($1::boolean OR q.platform <> 'max')
+       )
+     LIMIT 100`,
+    [maxCrosspostEnabled]
+  );
+  for (const row of hidden.rows) {
+    await enqueueActionTasks(pool, row, 'hide', 'preserve', actionConfig);
+    reconciled += 1;
+  }
+
+  const deleting = await pool.query(
+    `SELECT l.id, l.vk_post_id, l.max_message_id
+     FROM listings l
+     WHERE l.status = 'deleting'
+     ORDER BY l.id
+     LIMIT 200`
+  );
+  const deletingIds = deleting.rows.map((row) => String(row.id));
+  const tasksByListing = new Map();
+  if (deletingIds.length) {
+    const taskRows = await pool.query(
+      `SELECT listing_id, platform, status
+       FROM publish_queue
+       WHERE listing_id = ANY($1::bigint[]) AND action = 'delete'`,
+      [deletingIds]
+    );
+    for (const task of taskRows.rows) {
+      const key = String(task.listing_id);
+      const list = tasksByListing.get(key) || [];
+      list.push(task);
+      tasksByListing.set(key, list);
+    }
+  }
+
+  for (const row of deleting.rows) {
+    const tasks = (tasksByListing.get(String(row.id)) || []).filter(
+      (task) => maxCrosspostEnabled || task.platform !== 'max'
+    );
+    const postsPresent =
+      Boolean(row.vk_post_id) || (maxCrosspostEnabled && Boolean(row.max_message_id));
+    const hasUnfinishedTask = tasks.some((task) => task.status !== 'done');
+
+    if (postsPresent) {
+      const hasActiveTask = tasks.some((task) =>
+        ['pending', 'processing', 'failed'].includes(task.status)
+      );
+      if (!hasActiveTask) {
+        await enqueueActionTasks(pool, row, 'delete', 'remove', actionConfig);
+        reconciled += 1;
+      }
+      continue;
+    }
+
+    if (hasUnfinishedTask) continue;
+    const removed = await pool.query(
+      `DELETE FROM listings l
+       WHERE l.id = $1
+         AND l.status = 'deleting'
+         AND l.vk_post_id IS NULL
+         AND (l.max_message_id IS NULL OR $2::boolean = FALSE)
+         AND NOT EXISTS (
+           SELECT 1 FROM publish_queue q
+           WHERE q.listing_id = l.id
+             AND q.action = 'delete'
+             AND q.status <> 'done'
+             AND ($2::boolean OR q.platform <> 'max')
+         )
+       RETURNING l.id`,
+      [row.id, maxCrosspostEnabled]
+    );
+    if (removed.rows.length) {
+      recovered += 1;
+      await recordLog(pool, {
+        sourceId: row.id,
+        targetPlatform: 'vk',
+        status: 'error',
+        error: 'cron_delete_recovered: all platform deletes finished, removing record',
+      });
+    }
+  }
+
   await pool.query("DELETE FROM publish_queue WHERE status = 'done' AND updated_at < NOW() - INTERVAL '7 days'");
 
-  return { recovered: orphaned.rowCount, retried: failed.rowCount };
+  return { recovered, retried: failed.rowCount, reconciled };
 }
 
 export async function queueStats(pool) {

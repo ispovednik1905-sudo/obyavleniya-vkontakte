@@ -13,6 +13,7 @@ import { createMediaStorage } from './upload.js';
 import { createVkClient } from './vk.js';
 import { createMaxClient } from './max.js';
 import { appErrorBody, isAppError } from './errors.js';
+import { createSlidingWindowLimiter } from './rate-limiter.js';
 import { registerPublicRoutes } from './routes/public.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerListingRoutes } from './routes/listings.js';
@@ -29,8 +30,25 @@ export async function buildApp({ config, pool, logger = true, vk, max, storage }
   });
 
   await app.register(helmet, {
-    contentSecurityPolicy: false,
+    xFrameOptions: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: {
+      directives: {
+        frameAncestors: [
+          "'self'",
+          'https://vk.com',
+          'https://*.vk.com',
+          'https://*.vk.me',
+          'https://*.vk-apps.com',
+        ],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.userapi.com', 'https://vk.com'],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'self'"],
+      },
+    },
   });
   await app.register(compress, { global: true });
   await app.register(cors, {
@@ -50,6 +68,7 @@ export async function buildApp({ config, pool, logger = true, vk, max, storage }
   await app.register(rateLimit, {
     global: false,
     errorResponseBuilder: () => ({
+      statusCode: 429,
       code: 'quota.exceeded',
       message: 'Too many requests',
     }),
@@ -58,6 +77,18 @@ export async function buildApp({ config, pool, logger = true, vk, max, storage }
   app.decorateRequest('platform', null);
   app.decorateRequest('userId', null);
   app.decorateRequest('authInfo', null);
+
+  const ipLimiter = createSlidingWindowLimiter({
+    limit: config.quotas.requestsPerMinute,
+    windowMs: 60_000,
+  });
+  app.addHook('onRequest', async (request, reply) => {
+    const pathname = request.url.split('?')[0];
+    if (pathname === '/api/health' || pathname === '/api/ready') return;
+    if (!ipLimiter.allow(request.ip || 'unknown')) {
+      return reply.code(429).send({ code: 'quota.exceeded', message: 'Too many requests' });
+    }
+  });
 
   const auth = createAuthService({ pool, config, vk: vk || createVkClient({
     apiUrl: config.vkApiUrl,
@@ -104,10 +135,12 @@ export async function buildApp({ config, pool, logger = true, vk, max, storage }
   }
 
   app.setNotFoundHandler((request, reply) => {
+    const pathname = request.url.split('?')[0];
+    const isApi = pathname === '/api' || pathname.startsWith('/api/');
     if (
       hasStatic &&
       (request.method === 'GET' || request.method === 'HEAD') &&
-      !request.url.startsWith('/api/')
+      !isApi
     ) {
       return reply.type('text/html').sendFile('index.html');
     }

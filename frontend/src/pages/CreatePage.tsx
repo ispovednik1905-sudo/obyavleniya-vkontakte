@@ -39,11 +39,19 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const photosRef = useRef<Photo[]>([]);
   const clientRequestId = useRef(newClientRequestId());
+  const attemptStarted = useRef(false);
 
   photosRef.current = photos;
+
+  useEffect(() => {
+    if (!attemptStarted.current) return;
+    clientRequestId.current = newClientRequestId();
+    attemptStarted.current = false;
+  }, [categoryCode, subcategoryCode, title, description, price, isFree, phone, photos]);
 
   useEffect(() => {
     getCategories()
@@ -89,6 +97,11 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
     setPhotos((current) => current.filter((item) => item !== photo));
   }
 
+  function rotateRequestId() {
+    clientRequestId.current = newClientRequestId();
+    attemptStarted.current = false;
+  }
+
   function resetForm() {
     photos.forEach((photo) => URL.revokeObjectURL(photo.url));
     setPhotos([]);
@@ -99,7 +112,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
     setConsent(false);
     setIsFree(false);
     setSubcategoryCode('');
-    clientRequestId.current = newClientRequestId();
+    rotateRequestId();
   }
 
   async function waitForPublication(id: number) {
@@ -116,6 +129,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
+    setNotice(null);
     if (!consent) {
       setError(t('create.consentRequired'));
       return;
@@ -131,6 +145,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
     }
 
     try {
+      attemptStarted.current = true;
       setPhase('uploading');
       const imageAssetIds: string[] = [];
       for (const photo of photos) {
@@ -159,6 +174,12 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
         return;
       }
 
+      if (result.moderation_status === 'pending') {
+        setNotice(t('create.moderationPending'));
+        resetForm();
+        return;
+      }
+
       const status = await waitForPublication(result.id);
       if (status?.status === 'published') {
         toast(t('create.published'));
@@ -170,6 +191,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
         return;
       }
       if (status.moderation_status === 'rejected') {
+        rotateRequestId();
         setError(t('errors.listing.rejected'));
       } else if (status.status === 'failed') {
         setError(t('create.failedRetry'));
@@ -177,6 +199,9 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
         setError(t('create.failed'));
       }
     } catch (cause) {
+      if (cause instanceof ApiError && cause.code === 'listing.rejected') {
+        rotateRequestId();
+      }
       setError(localizeError(cause, 'create.error'));
     } finally {
       setPhase('idle');
@@ -309,6 +334,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
           </button>
         </div>
 
+        {notice ? <p className="sync-notice">{notice}</p> : null}
         {error ? <p className="error">{error}</p> : null}
         {phase === 'uploading' ? <p className="muted">{t('create.uploading')}</p> : null}
         {phase === 'publishing' ? <p className="muted">{t('create.publishing')}</p> : null}

@@ -48,12 +48,50 @@ test('ALLOW_DEV_AUTH is forbidden in production', () => {
 test('development config gets sane defaults', () => {
   const config = loadConfig({ ...base, NODE_ENV: 'development' });
   assert.equal(config.port, 3000);
-  assert.equal(config.vkLaunchMaxAgeSeconds, 24 * 3600);
+  assert.equal(config.vkLaunchMaxAgeSeconds, 6 * 3600);
   assert.equal(config.privacyVersion, '2026-12-01');
   assert.equal(config.quotas.listingsPerDay, 20);
   assert.equal(config.allowDevAuth, false);
   assert.equal(config.maxCrosspostEnabled, false);
   assert.equal(config.vkRequireMembership, false);
+  assert.equal(config.maintenance.mediaOrphanTtlHours, 24);
+  assert.equal(config.maintenance.retentionSyncLogsDays, 90);
+  assert.equal(config.maintenance.retentionUsageDays, 180);
+  assert.equal(config.maintenance.retentionAdminActionsDays, 365);
+  assert.equal(config.maintenance.retentionWebhookDays, 30);
+  assert.equal(config.mediaUrlTtlSeconds, 3600);
+  assert.equal('maxAlertChatId' in config, false);
+});
+
+test('maintenance and signed media env overrides are validated', () => {
+  const config = loadConfig({
+    ...base,
+    NODE_ENV: 'test',
+    MEDIA_URL_SECRET: 'media-secret',
+    MEDIA_ORPHAN_TTL_HOURS: '12',
+    MEDIA_CLEANUP_INTERVAL_MS: '120000',
+    RETENTION_INTERVAL_MS: '600000',
+    RETENTION_SYNC_LOGS_DAYS: '30',
+    RETENTION_USAGE_DAYS: '60',
+    RETENTION_ADMIN_ACTIONS_DAYS: '90',
+    RETENTION_WEBHOOK_DAYS: '10',
+    VK_LAUNCH_MAX_AGE_SECONDS: '7200',
+  });
+  assert.equal(config.mediaUrlSecret, 'media-secret');
+  assert.equal(config.vkLaunchMaxAgeSeconds, 7200);
+  assert.deepEqual(config.maintenance, {
+    mediaOrphanTtlHours: 12,
+    mediaCleanupIntervalMs: 120000,
+    retentionIntervalMs: 600000,
+    retentionSyncLogsDays: 30,
+    retentionUsageDays: 60,
+    retentionAdminActionsDays: 90,
+    retentionWebhookDays: 10,
+  });
+  assert.throws(
+    () => loadConfig({ ...base, NODE_ENV: 'test', MEDIA_ORPHAN_TTL_HOURS: '0' }),
+    /MEDIA_ORPHAN_TTL_HOURS/
+  );
 });
 
 test('MAX cross-posting is optional and enabled only with token and chat', () => {

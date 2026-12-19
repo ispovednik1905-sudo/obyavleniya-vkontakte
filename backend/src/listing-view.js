@@ -19,11 +19,13 @@ function toIso(value) {
   return value ? String(value) : new Date(0).toISOString();
 }
 
-export function mapImage(row) {
-  return { id: String(row.id), url: `/api/media/${row.id}` };
+export function mapImage(row, { signedMedia } = {}) {
+  const id = String(row.id);
+  const query = typeof signedMedia === 'function' ? signedMedia(id) : '';
+  return { id, url: query ? `/api/media/${id}?${query}` : `/api/media/${id}` };
 }
 
-export function mapListingRow(row) {
+export function mapListingRow(row, options = {}) {
   if (!row) return null;
   return {
     id: Number(row.id),
@@ -37,7 +39,7 @@ export function mapListingRow(row) {
       ? { code: row.subcategory_code, label: row.subcategory_label || row.subcategory_code }
       : null,
     phone: row.phone,
-    images: Array.isArray(row.images) ? row.images.map(mapImage) : [],
+    images: Array.isArray(row.images) ? row.images.map((image) => mapImage(image, options)) : [],
     is_sold: row.is_sold,
     age_rating: row.age_rating || '0+',
     created_at: toIso(row.created_at),
@@ -50,8 +52,8 @@ export function mapListingRow(row) {
   };
 }
 
-export function mapListingDetail(row) {
-  const card = mapListingRow(row);
+export function mapListingDetail(row, options = {}) {
+  const card = mapListingRow(row, options);
   if (!card) return null;
   return {
     ...card,

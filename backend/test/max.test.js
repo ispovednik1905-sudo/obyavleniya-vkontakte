@@ -5,6 +5,7 @@ import {
   buildMaxAttachments,
   buildMaxPostText,
   escapeHtml,
+  miniAppProfileUrl,
   publishMaxMessage,
 } from '../src/max.js';
 
@@ -73,6 +74,19 @@ test('attachments use link buttons for VK profile and mini app', () => {
       ['link', 'https://vk.com/app123456'],
     ]
   );
+});
+
+test('miniAppProfileUrl points the seller button to the VK mini app profile hash', () => {
+  assert.equal(
+    miniAppProfileUrl('https://vk.com/app123456', '42'),
+    'https://vk.com/app123456#user=42'
+  );
+  assert.equal(
+    miniAppProfileUrl('https://vk.com/app123456#user=1', '42'),
+    'https://vk.com/app123456#user=42'
+  );
+  assert.equal(miniAppProfileUrl('', '42'), '');
+  assert.equal(miniAppProfileUrl('https://vk.com/app123456', ''), '');
 });
 
 test('publishMaxMessage sends chat_id in the body and uses HTML format', async () => {

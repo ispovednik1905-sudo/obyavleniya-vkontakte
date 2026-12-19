@@ -38,7 +38,6 @@ services:
     logging: *default-logging
 
   migrate:
-    profiles: ["tools"]
     image: obyavleniya-vk-api:${IMAGE_TAG:-latest}
     build:
       context: .
@@ -71,6 +70,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
@@ -95,6 +96,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     mem_limit: 512m
     logging: *default-logging
 

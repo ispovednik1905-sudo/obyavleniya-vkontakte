@@ -118,16 +118,34 @@ export function createVkClient({
 
   async function wallDelete({ groupId, postId }, token) {
     if (!token || !groupId || !postId) throw new Error('VK group ID and post ID are required');
+    const ownerId = -Math.abs(Number(groupId));
     try {
       await call(
         'wall.delete',
-        { owner_id: -Math.abs(Number(groupId)), post_id: postId },
+        { owner_id: ownerId, post_id: postId },
         token,
         { rateLimitKey: `group-${groupId}` }
       );
       return true;
     } catch (error) {
-      if (error.vkCode === 15 || error.vkCode === 100) return true; // already deleted / not found
+      if (error.vkCode !== 15 && error.vkCode !== 100) throw error;
+      let existing;
+      try {
+        existing = await call(
+          'wall.getById',
+          { posts: `${ownerId}_${postId}` },
+          token,
+          { rateLimitKey: `group-${groupId}` }
+        );
+      } catch {
+        throw error;
+      }
+      const gone = Array.isArray(existing)
+        ? existing.length === 0
+        : Array.isArray(existing?.items)
+          ? existing.items.length === 0
+          : !existing;
+      if (gone) return true;
       throw error;
     }
   }

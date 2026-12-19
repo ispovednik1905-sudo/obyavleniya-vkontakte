@@ -32,7 +32,7 @@ export function registerComplaintRoutes(app, ctx) {
 
       const listingResult = await pool.query(
         `SELECT id FROM listings
-         WHERE id = $1 AND status = 'published' AND moderation_status IN ('approved', 'pending')`,
+         WHERE id = $1 AND status = 'published' AND moderation_status = 'approved'`,
         [listingId]
       );
       if (!listingResult.rows.length) throw appErrors.complaintNotFound();

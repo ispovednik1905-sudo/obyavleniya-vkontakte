@@ -1,0 +1,282 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import pg from 'pg';
+import { buildApp } from '../src/app.js';
+import { cleanupPublishQueue, processPublishQueue } from '../src/publish-queue.js';
+import { signLaunchParams, testConfig, TEST_ADMIN_TOKEN } from './helpers.js';
+
+const databaseUrl = process.env.TEST_DATABASE_URL;
+const skip = !databaseUrl;
+
+function launch(userId) {
+  return { 'x-vk-launch-params': signLaunchParams({ userId, ts: Math.floor(Date.now() / 1000) }) };
+}
+
+function createControllableVk() {
+  const deleted = [];
+  const state = { failDelete: false };
+  let nextPost = 500;
+  return {
+    deleted,
+    state,
+    async usersGet() {
+      return [];
+    },
+    async groupsIsMember() {
+      return true;
+    },
+    async uploadWallPhoto() {
+      return `photo-777_${nextPost}`;
+    },
+    async wallPost() {
+      nextPost += 1;
+      return { postId: String(nextPost) };
+    },
+    async wallDelete({ postId }) {
+      if (state.failDelete) {
+        const error = new Error('VK wall.delete error 15: Access denied');
+        error.vkCode = 15;
+        throw error;
+      }
+      deleted.push(String(postId));
+      return true;
+    },
+  };
+}
+
+test(
+  'integration: queue lifecycle failures, retries and reconciliation',
+  { skip, timeout: 60_000 },
+  async (t) => {
+    const pool = new pg.Pool({ connectionString: databaseUrl });
+    const mediaDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'obyavleniya-vk-lifecycle-'));
+    const config = testConfig({
+      DATABASE_URL: databaseUrl,
+      MEDIA_DIRECTORY: mediaDirectory,
+      DELETE_MAX_ATTEMPTS: '1',
+    });
+    const vk = createControllableVk();
+    const storage = {
+      mediaDirectory,
+      async ensureDirectories() {
+        await fs.mkdir(mediaDirectory, { recursive: true });
+      },
+    };
+    const ctx = { pool, config, vk, storage, max: null };
+    const app = await buildApp({ config, pool, vk, max: null, storage, logger: false });
+
+    t.after(async () => {
+      await app.close();
+      await pool.end();
+      await fs.rm(mediaDirectory, { recursive: true, force: true });
+    });
+
+    await pool.query(`TRUNCATE listings, complaints, publish_queue, media_assets, listing_media,
+      usage_daily, sync_logs, admin_actions, admin_users, processed_webhook_events, users
+      RESTART IDENTITY CASCADE`);
+
+    let phoneCounter = 0;
+    const createPayload = () => {
+      phoneCounter += 1;
+      return {
+        title: `Телефон ${phoneCounter}`,
+        description: 'Отличное состояние',
+        price: 1000,
+        categoryCode: 'electronics',
+        subcategoryCode: 'electronics_phones',
+        phone: `+7 900 000-00-${String(phoneCounter).padStart(2, '0')}`,
+        phoneConsent: true,
+        privacyVersion: '2026-12-01',
+        clientRequestId: crypto.randomUUID(),
+        imageAssetIds: [],
+      };
+    };
+
+    async function createAndPublish() {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/listings',
+        headers: launch(42),
+        payload: createPayload(),
+      });
+      assert.equal(created.statusCode, 202);
+      const id = created.json().id;
+      await processPublishQueue(ctx);
+      const row = await pool.query('SELECT status, vk_post_id FROM listings WHERE id = $1', [id]);
+      assert.equal(row.rows[0].status, 'published');
+      assert.ok(row.rows[0].vk_post_id);
+      return { id, postId: row.rows[0].vk_post_id };
+    }
+
+    await t.test('rejected hide failure keeps sync_status hidden and cron retries it', async () => {
+      const { id, postId } = await createAndPublish();
+
+      const reject = await app.inject({
+        method: 'POST',
+        url: `/api/moderation/${id}/reject`,
+        headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+        payload: { reason: 'manual_reject' },
+      });
+      assert.equal(reject.statusCode, 202);
+      const rejected = await pool.query('SELECT status, sync_status FROM listings WHERE id = $1', [id]);
+      assert.deepEqual(rejected.rows[0], { status: 'blocked', sync_status: 'hidden' });
+
+      vk.state.failDelete = true;
+      await processPublishQueue(ctx);
+      const afterFail = await pool.query(
+        'SELECT status, sync_status, vk_post_id FROM listings WHERE id = $1',
+        [id]
+      );
+      assert.equal(afterFail.rows[0].status, 'blocked');
+      assert.equal(afterFail.rows[0].sync_status, 'hidden');
+      assert.equal(afterFail.rows[0].vk_post_id, postId);
+      const failedJob = await pool.query(
+        "SELECT status, attempts FROM publish_queue WHERE listing_id = $1 AND action = 'hide'",
+        [id]
+      );
+      assert.equal(failedJob.rows[0].status, 'failed');
+      assert.equal(failedJob.rows[0].attempts, 1);
+
+      await cleanupPublishQueue(ctx);
+      const stillFailed = await pool.query(
+        "SELECT status FROM publish_queue WHERE listing_id = $1 AND action = 'hide'",
+        [id]
+      );
+      assert.equal(stillFailed.rows[0].status, 'failed');
+
+      await pool.query(
+        "UPDATE publish_queue SET updated_at = NOW() - INTERVAL '2 hours' WHERE listing_id = $1 AND action = 'hide'",
+        [id]
+      );
+      const cleanup = await cleanupPublishQueue(ctx);
+      assert.ok(cleanup.retried >= 1);
+      const retried = await pool.query(
+        "SELECT status, attempts FROM publish_queue WHERE listing_id = $1 AND action = 'hide'",
+        [id]
+      );
+      assert.deepEqual(retried.rows[0], { status: 'pending', attempts: 0 });
+
+      vk.state.failDelete = false;
+      await processPublishQueue(ctx);
+      const afterRetry = await pool.query(
+        'SELECT status, sync_status, vk_post_id FROM listings WHERE id = $1',
+        [id]
+      );
+      assert.equal(afterRetry.rows[0].status, 'blocked');
+      assert.equal(afterRetry.rows[0].sync_status, 'hidden');
+      assert.equal(afterRetry.rows[0].vk_post_id, null);
+      assert.ok(vk.deleted.includes(postId));
+    });
+
+    await t.test('delete failure keeps the record in deleting until a retry succeeds', async () => {
+      const { id, postId } = await createAndPublish();
+      vk.state.failDelete = true;
+
+      const deletion = await app.inject({
+        method: 'DELETE',
+        url: `/api/listings/${id}`,
+        headers: launch(42),
+      });
+      assert.equal(deletion.statusCode, 202);
+      await processPublishQueue(ctx);
+
+      const failed = await pool.query(
+        'SELECT status, sync_status, vk_post_id FROM listings WHERE id = $1',
+        [id]
+      );
+      assert.equal(failed.rows[0].status, 'deleting');
+      assert.equal(failed.rows[0].sync_status, 'deleting');
+      assert.equal(failed.rows[0].vk_post_id, postId);
+
+      const cleanupNoop = await cleanupPublishQueue(ctx);
+      assert.equal(cleanupNoop.recovered, 0);
+      const stillThere = await pool.query('SELECT 1 FROM listings WHERE id = $1', [id]);
+      assert.equal(stillThere.rows.length, 1);
+
+      await pool.query(
+        "UPDATE publish_queue SET updated_at = NOW() - INTERVAL '2 hours' WHERE listing_id = $1 AND action = 'delete'",
+        [id]
+      );
+      await cleanupPublishQueue(ctx);
+
+      vk.state.failDelete = false;
+      await processPublishQueue(ctx);
+      const gone = await pool.query('SELECT 1 FROM listings WHERE id = $1', [id]);
+      assert.equal(gone.rows.length, 0);
+      assert.ok(vk.deleted.includes(postId));
+    });
+
+    await t.test('reconciliation creates missing publish, hide and delete tasks', async () => {
+      const pending = await pool.query(
+        `INSERT INTO listings
+           (user_id, title, description, category_code, phone, status, moderation_status, created_at, platform)
+         VALUES ('42', 'Recon pending', 'Desc', 'electronics', '+79000000011', 'pending', 'approved',
+                 NOW() - INTERVAL '5 minutes', 'vk')
+         RETURNING id`
+      );
+      const hidden = await pool.query(
+        `INSERT INTO listings
+           (user_id, title, description, category_code, phone, status, moderation_status, vk_post_id, platform)
+         VALUES ('42', 'Recon hidden', 'Desc', 'electronics', '+79000000012', 'hidden', 'hidden', '9001', 'vk')
+         RETURNING id`
+      );
+      const deleting = await pool.query(
+        `INSERT INTO listings
+           (user_id, title, description, category_code, phone, status, sync_status, moderation_status, vk_post_id, platform)
+         VALUES ('42', 'Recon deleting', 'Desc', 'electronics', '+79000000013', 'deleting', 'deleting',
+                 'approved', '9002', 'vk')
+         RETURNING id`
+      );
+      const emptyDeleting = await pool.query(
+        `INSERT INTO listings
+           (user_id, title, description, category_code, phone, status, sync_status, moderation_status, platform)
+         VALUES ('42', 'Recon empty deleting', 'Desc', 'electronics', '+79000000014', 'deleting', 'deleting',
+                 'approved', 'vk')
+         RETURNING id`
+      );
+
+      const cleanup = await cleanupPublishQueue(ctx);
+      assert.ok(cleanup.reconciled >= 3);
+      assert.ok(cleanup.recovered >= 1);
+
+      const publishTask = await pool.query(
+        "SELECT status FROM publish_queue WHERE listing_id = $1 AND action = 'publish'",
+        [pending.rows[0].id]
+      );
+      assert.equal(publishTask.rows[0]?.status, 'pending');
+
+      const hideTask = await pool.query(
+        "SELECT platform, on_complete, status FROM publish_queue WHERE listing_id = $1 AND action = 'hide'",
+        [hidden.rows[0].id]
+      );
+      assert.deepEqual(hideTask.rows[0], {
+        platform: 'vk',
+        on_complete: 'preserve',
+        status: 'pending',
+      });
+
+      const deleteTask = await pool.query(
+        "SELECT platform, on_complete, status FROM publish_queue WHERE listing_id = $1 AND action = 'delete'",
+        [deleting.rows[0].id]
+      );
+      assert.deepEqual(deleteTask.rows[0], {
+        platform: 'vk',
+        on_complete: 'remove',
+        status: 'pending',
+      });
+      const deletingStillThere = await pool.query('SELECT 1 FROM listings WHERE id = $1', [
+        deleting.rows[0].id,
+      ]);
+      assert.equal(deletingStillThere.rows.length, 1);
+
+      const emptyGone = await pool.query('SELECT 1 FROM listings WHERE id = $1', [
+        emptyDeleting.rows[0].id,
+      ]);
+      assert.equal(emptyGone.rows.length, 0);
+    });
+  }
+);

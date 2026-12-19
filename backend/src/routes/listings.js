@@ -3,6 +3,7 @@ import { consumeListingQuota, consumeUploadQuota, releaseUploadQuota } from '../
 import { evaluateListingModeration } from '../moderation.js';
 import { normalizePhone } from '../phone.js';
 import { LISTING_SELECT, mapListingRow } from '../listing-view.js';
+import { createMediaSigner } from '../media-url.js';
 import { enqueueActionTasks, enqueuePublishTasks } from '../publish-queue.js';
 import { createListingBodySchema } from '../schemas.js';
 
@@ -18,6 +19,7 @@ function idParamsSchema() {
 
 export function registerListingRoutes(app, ctx) {
   const { pool, config, auth, storage } = ctx;
+  const signMedia = createMediaSigner(config);
 
   async function requireVkUser(request) {
     const info = await auth.requireUser(request);
@@ -46,7 +48,11 @@ export function registerListingRoutes(app, ctx) {
         response: {
           202: {
             type: 'object',
-            properties: { id: { type: 'integer' }, status: { type: 'string' } },
+            properties: {
+              id: { type: 'integer' },
+              status: { type: 'string' },
+              moderation_status: { type: 'string' },
+            },
             required: ['id', 'status'],
           },
           200: {
@@ -217,6 +223,9 @@ export function registerListingRoutes(app, ctx) {
             );
           }
         }
+        if (moderationStatus === 'approved') {
+          await enqueuePublishTasks(client, listingId, config);
+        }
         await client.query('COMMIT');
       } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
@@ -238,11 +247,11 @@ export function registerListingRoutes(app, ctx) {
         client.release();
       }
 
-      if (moderationStatus === 'approved') {
-        await enqueuePublishTasks(pool, listingId, config);
-      }
-
-      return reply.code(202).send({ id: Number(listingId), status: 'pending' });
+      return reply.code(202).send({
+        id: Number(listingId),
+        status: 'pending',
+        moderation_status: moderationStatus,
+      });
     }
   );
 
@@ -302,7 +311,9 @@ export function registerListingRoutes(app, ctx) {
       );
       if (!updated.rows.length) throw appErrors.listingNotFound();
       const row = await pool.query(`${LISTING_SELECT} WHERE l.id = $1`, [updated.rows[0].id]);
-      return reply.code(202).send({ listing: mapListingRow(row.rows[0]) });
+      return reply
+        .code(202)
+        .send({ listing: mapListingRow(row.rows[0], { signedMedia: signMedia }) });
     }
   );
 
@@ -341,30 +352,44 @@ export function registerListingRoutes(app, ctx) {
     },
     async (request, reply) => {
       const { vkUser } = request.authInfo;
-      const result = await pool.query(
-        `SELECT id, user_id, status, vk_post_id, max_message_id FROM listings WHERE id = $1`,
-        [request.params.id]
-      );
-      const listing = result.rows[0];
-      if (!listing) throw appErrors.listingNotFound();
-      if (listing.user_id !== vkUser.id && !auth.isAdminToken(request)) {
-        throw appErrors.listingForbidden();
-      }
-      if (listing.status === 'hidden' || listing.status === 'deleting') {
-        return reply.code(200).send({ ok: true, status: listing.status });
-      }
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await client.query(
+          `SELECT id, user_id, status, vk_post_id, max_message_id
+           FROM listings WHERE id = $1 FOR UPDATE`,
+          [request.params.id]
+        );
+        const listing = result.rows[0];
+        if (!listing) throw appErrors.listingNotFound();
+        if (listing.user_id !== vkUser.id && !auth.isAdminToken(request)) {
+          throw appErrors.listingForbidden();
+        }
+        if (listing.status === 'hidden' || listing.status === 'deleting') {
+          await client.query('ROLLBACK');
+          return reply.code(200).send({ ok: true, status: listing.status });
+        }
 
-      await pool.query(
-        `UPDATE listings
-         SET status = 'hidden', sync_status = 'hidden', moderation_status = 'hidden'
-         WHERE id = $1`,
-        [listing.id]
-      );
-      const platforms = await enqueueActionTasks(pool, listing, 'hide', 'preserve', config);
-      if (!platforms.length) {
-        await pool.query("UPDATE listings SET sync_status = 'hidden' WHERE id = $1", [listing.id]);
+        await client.query(
+          `UPDATE listings
+           SET status = 'hidden', sync_status = 'hidden', moderation_status = 'hidden'
+           WHERE id = $1`,
+          [listing.id]
+        );
+        const platforms = await enqueueActionTasks(client, listing, 'hide', 'preserve', config);
+        if (!platforms.length) {
+          await client.query("UPDATE listings SET sync_status = 'hidden' WHERE id = $1", [
+            listing.id,
+          ]);
+        }
+        await client.query('COMMIT');
+        return reply.code(202).send({ ok: true, status: 'hidden', pending_tasks: platforms.length });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
       }
-      return reply.code(202).send({ ok: true, status: 'hidden', pending_tasks: platforms.length });
     }
   );
 
@@ -376,29 +401,45 @@ export function registerListingRoutes(app, ctx) {
     },
     async (request, reply) => {
       const { vkUser } = request.authInfo;
-      const result = await pool.query(
-        `SELECT id, user_id, status, sync_status, vk_post_id, max_message_id FROM listings WHERE id = $1`,
-        [request.params.id]
-      );
-      const listing = result.rows[0];
-      if (!listing) throw appErrors.listingNotFound();
-      if (listing.user_id !== vkUser.id && !auth.isAdminToken(request)) {
-        throw appErrors.listingForbidden();
-      }
-      if (listing.status === 'deleting') {
-        return reply.code(202).send({ ok: true, status: 'deleting' });
-      }
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await client.query(
+          `SELECT id, user_id, status, sync_status, vk_post_id, max_message_id
+           FROM listings WHERE id = $1 FOR UPDATE`,
+          [request.params.id]
+        );
+        const listing = result.rows[0];
+        if (!listing) throw appErrors.listingNotFound();
+        if (listing.user_id !== vkUser.id && !auth.isAdminToken(request)) {
+          throw appErrors.listingForbidden();
+        }
+        if (listing.status === 'deleting') {
+          await client.query('ROLLBACK');
+          return reply.code(202).send({ ok: true, status: 'deleting' });
+        }
 
-      const platforms = await enqueueActionTasks(pool, listing, 'delete', 'remove', config);
-      if (!platforms.length) {
-        await pool.query('DELETE FROM listings WHERE id = $1', [listing.id]);
-        return reply.code(204).send();
-      }
+        const platforms = await enqueueActionTasks(client, listing, 'delete', 'remove', config);
+        if (!platforms.length) {
+          await client.query('DELETE FROM listings WHERE id = $1', [listing.id]);
+          await client.query('COMMIT');
+          return reply.code(204).send();
+        }
 
-      await pool.query("UPDATE listings SET status = 'deleting', sync_status = 'deleting' WHERE id = $1", [
-        listing.id,
-      ]);
-      return reply.code(202).send({ ok: true, status: 'deleting', pending_tasks: platforms.length });
+        await client.query(
+          "UPDATE listings SET status = 'deleting', sync_status = 'deleting' WHERE id = $1",
+          [listing.id]
+        );
+        await client.query('COMMIT');
+        return reply
+          .code(202)
+          .send({ ok: true, status: 'deleting', pending_tasks: platforms.length });
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
     }
   );
 }

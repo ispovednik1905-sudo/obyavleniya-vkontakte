@@ -210,12 +210,14 @@ export async function uploadFile(file: File): Promise<{ assetId: string }> {
   });
 }
 
-export async function createListing(input: CreateListingInput): Promise<{ id: number; status: string }> {
+export async function createListing(
+  input: CreateListingInput
+): Promise<{ id: number; status: string; moderation_status?: string }> {
   if (DEMO_MODE) {
     const listing = demoCreateListing(input);
-    return { id: listing.id, status: listing.status };
+    return { id: listing.id, status: listing.status, moderation_status: listing.moderation_status };
   }
-  return request<{ id: number; status: string }>('/listings', {
+  return request<{ id: number; status: string; moderation_status?: string }>('/listings', {
     method: 'POST',
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(input),

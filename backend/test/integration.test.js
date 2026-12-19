@@ -7,7 +7,7 @@ import path from 'node:path';
 import pg from 'pg';
 import { buildApp } from '../src/app.js';
 import { processPublishQueue } from '../src/publish-queue.js';
-import { signLaunchParams, testConfig } from './helpers.js';
+import { signLaunchParams, testConfig, TEST_ADMIN_TOKEN } from './helpers.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const skip = !databaseUrl;
@@ -123,18 +123,14 @@ test(
       assert.equal(response.json().listings.length, 1);
     });
 
-    await t.test('complaints are deduplicated per user and trigger review at threshold', async () => {
-      const bodies = [];
-      for (const userId of [42, 43, 44]) {
-        const response = await app.inject({
-          method: 'POST',
-          url: '/api/complaints',
-          headers: launch(userId),
-          payload: { listingId: firstListingId, reason: 'Спам' },
-        });
-        assert.equal(response.statusCode, 201);
-        bodies.push(response.json());
-      }
+    await t.test('complaints hide the listing at threshold until moderation approves it', async () => {
+      const first = await app.inject({
+        method: 'POST',
+        url: '/api/complaints',
+        headers: launch(42),
+        payload: { listingId: firstListingId, reason: 'Спам' },
+      });
+      assert.equal(first.statusCode, 201);
       const duplicate = await app.inject({
         method: 'POST',
         url: '/api/complaints',
@@ -143,11 +139,33 @@ test(
       });
       assert.equal(duplicate.statusCode, 200);
       assert.equal(duplicate.json().duplicate, true);
+
+      for (const userId of [43, 44]) {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/complaints',
+          headers: launch(userId),
+          payload: { listingId: firstListingId, reason: 'Спам' },
+        });
+        assert.equal(response.statusCode, 201);
+        if (userId === 44) assert.equal(response.json().complaints, 3);
+      }
+
       const listing = await pool.query('SELECT moderation_status FROM listings WHERE id = $1', [
         firstListingId,
       ]);
       assert.equal(listing.rows[0].moderation_status, 'pending');
-      assert.equal(bodies.at(-1).complaints, 3);
+      const hiddenFromSearch = await app.inject({ method: 'GET', url: '/api/listings' });
+      assert.equal(hiddenFromSearch.json().listings.length, 0);
+
+      const approve = await app.inject({
+        method: 'POST',
+        url: `/api/moderation/${firstListingId}/approve`,
+        headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+      });
+      assert.equal(approve.statusCode, 202);
+      const visibleAgain = await app.inject({ method: 'GET', url: '/api/listings' });
+      assert.equal(visibleAgain.json().listings.length, 1);
     });
 
     await t.test('hide keeps the row, deletes the VK post and sets status hidden', async () => {

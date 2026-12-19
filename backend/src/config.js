@@ -103,7 +103,7 @@ export function loadConfig(env = process.env) {
     vkLaunchMaxAgeSeconds: parseInteger(env, 'VK_LAUNCH_MAX_AGE_SECONDS', {
       min: 60,
       max: 7 * 24 * 3600,
-      fallback: 24 * 3600,
+      fallback: 6 * 3600,
     }),
     allowDevAuth,
 
@@ -112,7 +112,6 @@ export function loadConfig(env = process.env) {
     maxMessagesUrl: optional(env, 'MAX_MESSAGES_URL', 'https://platform-api2.max.ru/messages'),
     maxUploadUrl: optional(env, 'MAX_UPLOAD_URL', 'https://platform-api2.max.ru/uploads?type=image'),
     maxApiAuthScheme: optional(env, 'MAX_API_AUTH_SCHEME'),
-    maxAlertChatId: optional(env, 'MAX_ALERT_CHAT_ID'),
     maxCrosspostEnabled: Boolean(maxBotToken && maxPublishChatId),
 
     adminToken,
@@ -125,8 +124,52 @@ export function loadConfig(env = process.env) {
       fallback: 10 * 1024 * 1024,
     }),
     mediaMaxWidth: parseInteger(env, 'MEDIA_MAX_WIDTH', { min: 200, max: 5000, fallback: 2000 }),
+    mediaUrlSecret: optional(env, 'MEDIA_URL_SECRET'),
+    mediaUrlTtlSeconds: parseInteger(env, 'MEDIA_URL_TTL_SECONDS', {
+      min: 60,
+      max: 7 * 24 * 3600,
+      fallback: 3600,
+    }),
     staticDirectory: optional(env, 'FRONTEND_DIST', './frontend/dist'),
     privacyVersion: optional(env, 'PRIVACY_VERSION', '2026-12-01'),
+
+    maintenance: {
+      mediaOrphanTtlHours: parseInteger(env, 'MEDIA_ORPHAN_TTL_HOURS', {
+        min: 1,
+        max: 24 * 365,
+        fallback: 24,
+      }),
+      mediaCleanupIntervalMs: parseInteger(env, 'MEDIA_CLEANUP_INTERVAL_MS', {
+        min: 60_000,
+        max: 7 * 24 * 3600 * 1000,
+        fallback: 3600 * 1000,
+      }),
+      retentionIntervalMs: parseInteger(env, 'RETENTION_INTERVAL_MS', {
+        min: 60_000,
+        max: 30 * 24 * 3600 * 1000,
+        fallback: 24 * 3600 * 1000,
+      }),
+      retentionSyncLogsDays: parseInteger(env, 'RETENTION_SYNC_LOGS_DAYS', {
+        min: 1,
+        max: 3650,
+        fallback: 90,
+      }),
+      retentionUsageDays: parseInteger(env, 'RETENTION_USAGE_DAYS', {
+        min: 1,
+        max: 3650,
+        fallback: 180,
+      }),
+      retentionAdminActionsDays: parseInteger(env, 'RETENTION_ADMIN_ACTIONS_DAYS', {
+        min: 1,
+        max: 3650,
+        fallback: 365,
+      }),
+      retentionWebhookDays: parseInteger(env, 'RETENTION_WEBHOOK_DAYS', {
+        min: 1,
+        max: 3650,
+        fallback: 30,
+      }),
+    },
 
     quotas: {
       listingsPerDay: parseInteger(env, 'LISTINGS_PER_DAY', { min: 1, max: 1000, fallback: 20 }),

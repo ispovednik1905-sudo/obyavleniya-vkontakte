@@ -2,9 +2,10 @@ import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import { appErrors } from '../errors.js';
 import { LISTING_SELECT, mapListingDetail, mapListingRow } from '../listing-view.js';
+import { createMediaSigner } from '../media-url.js';
 import { listListingsQuerySchema, listingDetailSchema, listingListSchema } from '../schemas.js';
 
-const VISIBLE_CONDITION = "l.status = 'published' AND l.moderation_status IN ('approved', 'pending')";
+const VISIBLE_CONDITION = "l.status = 'published' AND l.moderation_status = 'approved'";
 
 let categoriesCache = { data: null, expiresAt: 0 };
 
@@ -49,6 +50,7 @@ function pageParams(query) {
 
 export function registerPublicRoutes(app, ctx) {
   const { pool, config, auth } = ctx;
+  const signMedia = createMediaSigner(config);
 
   app.get('/api/health', async () => ({ ok: true }));
 
@@ -177,11 +179,11 @@ export function registerPublicRoutes(app, ctx) {
       if (!row) return reply.code(404).send({ code: 'listing.not_found', message: 'Listing not found' });
       const viewer = await auth.optional(request);
       const isOwner = viewer?.vkUser.id === String(row.user_id);
-      const visible = row.status === 'published' && ['approved', 'pending'].includes(row.moderation_status);
+      const visible = row.status === 'published' && row.moderation_status === 'approved';
       if (!visible && !isOwner) {
         return reply.code(404).send({ code: 'listing.not_found', message: 'Listing not found' });
       }
-      return mapListingDetail(row);
+      return mapListingDetail(row, { signedMedia: isOwner ? signMedia : undefined });
     }
   );
 
@@ -234,7 +236,9 @@ export function registerPublicRoutes(app, ctx) {
           first_name: seller.first_name || '',
           photo_url: seller.photo_url || null,
         },
-        listings: listings.rows.map(mapListingRow),
+        listings: listings.rows.map((row) =>
+          mapListingRow(row, { signedMedia: isOwner ? signMedia : undefined })
+        ),
         total: Number(total.rows[0].count),
         page,
         limit,

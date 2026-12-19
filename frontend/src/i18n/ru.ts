@@ -92,6 +92,8 @@ export const ru: Record<string, string> = {
   'create.uploading': 'Загружаем фотографии…',
   'create.publishing': 'Публикуется…',
   'create.published': 'Объявление опубликовано',
+  'create.moderationPending':
+    'Объявление отправлено на проверку. После одобрения оно появится в поиске и будет опубликовано во ВКонтакте.',
   'create.publishingDelayed': 'Публикация занимает больше времени. Объявление появится позже.',
   'create.gifWarning': 'GIF будет сохранён как статичное изображение WebP.',
   'create.failed': 'Не удалось опубликовать объявление',

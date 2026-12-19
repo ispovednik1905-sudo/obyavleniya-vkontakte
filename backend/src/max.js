@@ -291,6 +291,13 @@ export function maxProfileUrl(userId) {
   return userId ? `https://vk.com/id${String(userId).replace(/[^\d]/g, '')}` : '';
 }
 
+export function miniAppProfileUrl(miniAppUrl, userId) {
+  if (!miniAppUrl || !userId) return '';
+  const cleanId = String(userId).replace(/[^\d]/g, '');
+  if (!cleanId) return '';
+  return `${String(miniAppUrl).replace(/#.*$/, '')}#user=${cleanId}`;
+}
+
 export function randomGuid() {
   return crypto.randomUUID();
 }
