@@ -1,4 +1,10 @@
-import 'dotenv/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+const configDirectory = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(configDirectory, '../../.env') });
+dotenv.config({ path: path.resolve(configDirectory, '../.env') });
 
 const ALLOWED_ENVS = new Set(['development', 'test', 'staging', 'production']);
 

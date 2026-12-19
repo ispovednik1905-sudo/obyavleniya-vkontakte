@@ -2,10 +2,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import { CATEGORY_ROWS } from './categories.js';
 
 const currentDirectory = path.dirname(fileURLToPath(import.meta.url));
+dotenv.config({ path: path.resolve(currentDirectory, '../../.env') });
+dotenv.config({ path: path.resolve(currentDirectory, '../.env') });
 const migrationsDirectory = path.resolve(currentDirectory, '../migrations');
 const CLEANUP_VERSION = '009';
 
