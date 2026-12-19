@@ -1,0 +1,445 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { adminRequest, getAdminMe } from '../api';
+import { localizeError, t } from '../i18n/ru';
+import type {
+  AdminAction,
+  AdminCategory,
+  AdminMe,
+  AdminStats,
+  AdminUser,
+  Complaint,
+  ListingDetail,
+  ModerationRule,
+} from '../types';
+
+type Tab = 'stats' | 'moderation' | 'complaints' | 'categories' | 'rules' | 'users' | 'actions';
+
+const TOKEN_KEY = 'obyavleniya-vk-admin-token';
+
+export default function AdminPage() {
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || '');
+  const [tokenInput, setTokenInput] = useState('');
+  const [me, setMe] = useState<AdminMe | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('moderation');
+
+  const [queue, setQueue] = useState<ListingDetail[]>([]);
+  const [complaints, setComplaints] = useState<Complaint[]>([]);
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [categories, setCategories] = useState<AdminCategory[]>([]);
+  const [rules, setRules] = useState<ModerationRule[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [actions, setActions] = useState<AdminAction[]>([]);
+
+  const loadMe = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const info = await getAdminMe(token || null);
+      setMe(info);
+    } catch (cause) {
+      setMe(null);
+      setError(localizeError(cause, 'admin.loginError'));
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+
+  useEffect(() => {
+    void loadMe();
+  }, [loadMe]);
+
+  const loadTab = useCallback(async () => {
+    if (!me) return;
+    setError(null);
+    try {
+      if (tab === 'moderation') {
+        const data = await adminRequest<{ listings: ListingDetail[] }>(token || null, '/moderation/queue');
+        setQueue(data.listings);
+      } else if (tab === 'complaints') {
+        const data = await adminRequest<{ complaints: Complaint[] }>(token || null, '/admin/complaints');
+        setComplaints(data.complaints);
+      } else if (tab === 'stats') {
+        setStats(await adminRequest<AdminStats>(token || null, '/admin/stats'));
+      } else if (tab === 'categories') {
+        const data = await adminRequest<{ categories: AdminCategory[] }>(token || null, '/admin/categories');
+        setCategories(data.categories);
+      } else if (tab === 'rules') {
+        const data = await adminRequest<{ rules: ModerationRule[] }>(token || null, '/admin/moderation-rules');
+        setRules(data.rules);
+      } else if (tab === 'users') {
+        const data = await adminRequest<{ users: AdminUser[] }>(token || null, '/admin/users');
+        setUsers(data.users);
+      } else if (tab === 'actions') {
+        const data = await adminRequest<{ actions: AdminAction[] }>(token || null, '/admin/actions');
+        setActions(data.actions);
+      }
+    } catch (cause) {
+      setError(localizeError(cause, 'admin.loginError'));
+    }
+  }, [tab, me, token]);
+
+  useEffect(() => {
+    void loadTab();
+  }, [loadTab]);
+
+  function saveToken(event: FormEvent) {
+    event.preventDefault();
+    const value = tokenInput.trim();
+    localStorage.setItem(TOKEN_KEY, value);
+    setToken(value);
+    setTokenInput('');
+  }
+
+  function logout() {
+    localStorage.removeItem(TOKEN_KEY);
+    setToken('');
+    setMe(null);
+  }
+
+  async function act(path: string, method = 'POST', body?: unknown) {
+    setError(null);
+    try {
+      await adminRequest(token || null, path, {
+        method,
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      await loadTab();
+    } catch (cause) {
+      setError(localizeError(cause));
+    }
+  }
+
+  if (loading) return <p className="muted">{t('common.loading')}</p>;
+
+  if (!me) {
+    return (
+      <section>
+        <h1>{t('admin.loginTitle')}</h1>
+        <p className="muted">{t('admin.loginHint')}</p>
+        <form className="sync-form" onSubmit={saveToken}>
+          <input
+            value={tokenInput}
+            onChange={(event) => setTokenInput(event.target.value)}
+            placeholder={t('admin.tokenPlaceholder')}
+            type="password"
+          />
+          <button type="submit">{t('admin.login')}</button>
+        </form>
+        {error ? <p className="error">{error}</p> : null}
+      </section>
+    );
+  }
+
+  if (!me.role) {
+    return (
+      <section>
+        <h1>{t('admin.title')}</h1>
+        <p className="error">{t('admin.noRights')}</p>
+        {me.vkUserId ? <p className="muted">{t('admin.currentId', { id: me.vkUserId })}</p> : null}
+        <form className="sync-form" onSubmit={saveToken}>
+          <input
+            value={tokenInput}
+            onChange={(event) => setTokenInput(event.target.value)}
+            placeholder={t('admin.tokenPlaceholder')}
+            type="password"
+          />
+          <button type="submit">{t('admin.login')}</button>
+        </form>
+        {error ? <p className="error">{error}</p> : null}
+      </section>
+    );
+  }
+
+  const isAdmin = me.role === 'admin';
+  const tabs: Tab[] = isAdmin
+    ? ['stats', 'moderation', 'complaints', 'categories', 'rules', 'users', 'actions']
+    : ['moderation', 'complaints'];
+
+  return (
+    <section>
+      <div className="admin-header">
+        <div>
+          <h1>{t('admin.title')}</h1>
+          <p className="muted">
+            {t(me.via === 'token' ? 'admin.via.token' : 'admin.via.vk')}
+            {me.vkUserId ? ` · ${t('admin.currentId', { id: me.vkUserId })}` : ''}
+          </p>
+        </div>
+        <button type="button" className="secondary-button" onClick={logout}>
+          {t('admin.logout')}
+        </button>
+      </div>
+
+      <div className="admin-tabs">
+        {tabs.map((item) => (
+          <button
+            key={item}
+            type="button"
+            className={tab === item ? 'active' : ''}
+            onClick={() => setTab(item)}
+          >
+            {t(`admin.tabs.${item}`)}
+          </button>
+        ))}
+      </div>
+
+      {error ? <p className="error">{error}</p> : null}
+
+      {tab === 'stats' && stats ? (
+        <div className="sync-list">
+          <div className="sync-rule">
+            <p>{t('admin.stats.listings')}: {Object.entries(stats.listings).map(([k, v]) => `${k}=${v}`).join(', ') || '0'}</p>
+            <p>{t('admin.stats.complaints')}: {stats.complaints}</p>
+            <p>{t('admin.stats.queuePending')}: {stats.queue.pending}</p>
+            <p>{t('admin.stats.queueFailed')}: {stats.queue.failed}</p>
+            <p>{t('admin.stats.maxCrosspost')}: {stats.maxCrosspostEnabled ? t('common.yes') : t('common.no')}</p>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === 'moderation' ? (
+        <section>
+          <h2>{t('moderation.title')}</h2>
+          {queue.length === 0 ? <p className="muted">{t('moderation.queueEmpty')}</p> : null}
+          <div className="moderation-list">
+            {queue.map((listing) => (
+              <article key={listing.id} className="moderation-card">
+                <div className="moderation-head">
+                  <h3>{listing.title}</h3>
+                  <span className="badge badge-age">{listing.age_rating}</span>
+                </div>
+                <p className="price">
+                  {listing.price === null ? t('listing.free') : `${listing.price} ₽`}
+                </p>
+                <p>{listing.description}</p>
+                <p className="muted">
+                  {t('moderation.phone')}: {listing.phone} · {listing.seller.first_name}
+                </p>
+                {listing.moderation_reason ? (
+                  <p className="muted">{t('moderation.reason')}: {listing.moderation_reason}</p>
+                ) : null}
+                <div className="sync-actions">
+                  <button type="button" onClick={() => void act(`/moderation/${listing.id}/approve`)}>
+                    {t('moderation.approve')}
+                  </button>
+                  <button
+                    type="button"
+                    className="danger-button"
+                    onClick={() => {
+                      const reason = window.prompt(t('moderation.reason'), '');
+                      if (reason === null) return;
+                      void act(`/moderation/${listing.id}/reject`, 'POST', { reason });
+                    }}
+                  >
+                    {t('moderation.reject')}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => void act(`/moderation/${listing.id}/hide`)}
+                  >
+                    {t('moderation.hide')}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {tab === 'complaints' ? (
+        <section>
+          <h2>{t('complaints.title')}</h2>
+          {complaints.length === 0 ? <p className="muted">{t('complaints.empty')}</p> : null}
+          <div className="sync-logs">
+            {complaints.map((complaint) => (
+              <article key={complaint.id} className="sync-log">
+                <strong>#{complaint.listing_id} {complaint.title}</strong>
+                <p>
+                  {t('complaints.reporter')}: {complaint.reporter_platform}/{complaint.reporter_id}
+                </p>
+                <p>{t('complaints.reason')}: {complaint.reason || '—'}</p>
+                <p>{t('complaints.status')}: {complaint.status}/{complaint.moderation_status}</p>
+                <time>{new Date(complaint.created_at).toLocaleString('ru-RU')}</time>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {tab === 'categories' ? (
+        <section>
+          <h2>{t('categories.title')}</h2>
+          <form
+            className="sync-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              void act('/admin/categories', 'POST', {
+                code: String(form.get('code') || '').trim(),
+                label: String(form.get('label') || '').trim(),
+                parentCode: String(form.get('parentCode') || '').trim() || null,
+                sort: Number(form.get('sort') || 0),
+                ageRating: String(form.get('ageRating') || '0+'),
+                moderationMode: form.get('strict') ? 'strict' : 'normal',
+              });
+              event.currentTarget.reset();
+            }}
+          >
+            <input name="code" placeholder={t('categories.code')} required />
+            <input name="label" placeholder={t('categories.label')} required />
+            <input name="parentCode" placeholder={t('categories.parent')} />
+            <input name="sort" type="number" min="0" placeholder={t('categories.sort')} />
+            <select name="ageRating" defaultValue="0+">
+              {['0+', '6+', '12+', '16+', '18+'].map((rating) => (
+                <option key={rating} value={rating}>{rating}</option>
+              ))}
+            </select>
+            <label className="check">
+              <input name="strict" type="checkbox" />
+              {t('categories.mode.strict')}
+            </label>
+            <button type="submit">{t('categories.add')}</button>
+          </form>
+          <div className="category-list">
+            {categories.map((category) => (
+              <div key={category.code} className={`category-row${category.parentCode ? ' child' : ''}`}>
+                <div>
+                  <strong>{category.label}</strong>
+                  <code>{category.code}</code>
+                </div>
+                <span className="muted">{category.ageRating} · {category.moderationMode}</span>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() =>
+                    void act(`/admin/categories/${encodeURIComponent(category.code)}`, 'PATCH', {
+                      enabled: !category.enabled,
+                    })
+                  }
+                >
+                  {category.enabled ? t('common.disable') : t('common.enable')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {tab === 'rules' ? (
+        <section>
+          <h2>{t('rules.title')}</h2>
+          <form
+            className="sync-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              void act('/admin/moderation-rules', 'POST', {
+                code: String(form.get('code') || '').trim(),
+                kind: String(form.get('kind') || 'term'),
+                value: String(form.get('value') || '').trim(),
+                action: String(form.get('action') || 'review'),
+              });
+              event.currentTarget.reset();
+            }}
+          >
+            <input name="code" placeholder={t('rules.code')} required />
+            <select name="kind" defaultValue="term">
+              <option value="term">{t('rules.kind.term')}</option>
+              <option value="regex">{t('rules.kind.regex')}</option>
+              <option value="category">{t('rules.kind.category')}</option>
+            </select>
+            <input name="value" placeholder={t('rules.value')} required />
+            <select name="action" defaultValue="review">
+              <option value="review">{t('rules.action.review')}</option>
+              <option value="reject">{t('rules.action.reject')}</option>
+            </select>
+            <button type="submit">{t('rules.add')}</button>
+          </form>
+          <div className="sync-logs">
+            {rules.map((rule) => (
+              <article key={rule.id} className="sync-log">
+                <strong>{rule.code}</strong>
+                <p>{rule.kind}: {rule.value} → {rule.action}</p>
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => {
+                    if (window.confirm(t('rules.deleteConfirm', { code: rule.code }))) {
+                      void act(`/admin/moderation-rules/${rule.id}`, 'DELETE');
+                    }
+                  }}
+                >
+                  {t('common.delete')}
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {tab === 'users' ? (
+        <section>
+          <h2>{t('admin.users.title')}</h2>
+          <form
+            className="sync-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const form = new FormData(event.currentTarget);
+              void act('/admin/users', 'POST', {
+                vkUserId: String(form.get('vkUserId') || '').trim(),
+                role: String(form.get('role') || 'moderator'),
+              });
+              event.currentTarget.reset();
+            }}
+          >
+            <input name="vkUserId" placeholder={t('admin.users.vkId')} required pattern="\d+" />
+            <select name="role" defaultValue="moderator">
+              <option value="moderator">{t('admin.role.moderator')}</option>
+              <option value="admin">{t('admin.role.admin')}</option>
+            </select>
+            <button type="submit">{t('admin.users.add')}</button>
+          </form>
+          <div className="sync-logs">
+            {users.map((user) => (
+              <article key={user.vkUserId} className="sync-log">
+                <strong>{user.vkUserId}</strong>
+                <p>{user.role}</p>
+                <button
+                  type="button"
+                  className="danger-button"
+                  onClick={() => {
+                    if (window.confirm(t('admin.users.deleteConfirm', { id: user.vkUserId }))) {
+                      void act(`/admin/users/${encodeURIComponent(user.vkUserId)}`, 'DELETE');
+                    }
+                  }}
+                >
+                  {t('common.delete')}
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      {tab === 'actions' ? (
+        <section>
+          <h2>{t('admin.actions.title')}</h2>
+          {actions.length === 0 ? <p className="muted">{t('admin.actions.empty')}</p> : null}
+          <div className="sync-logs">
+            {actions.map((action) => (
+              <article key={action.id} className="sync-log">
+                <strong>{action.action}</strong>
+                <p>{action.actor_id} · {action.entity} {action.entity_id || ''}</p>
+                <time>{new Date(action.created_at).toLocaleString('ru-RU')}</time>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : null}
+    </section>
+  );
+}
+

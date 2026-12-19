@@ -1,0 +1,297 @@
+﻿import crypto from 'node:crypto';
+import { waitForMaxRateLimit } from './rate-limiter.js';
+import { backendMessages } from './i18n/ru.js';
+
+export const MAX_TEXT_LIMIT = 4000;
+export const MAX_DESCRIPTION_LIMIT = 3000;
+export const MAX_TITLE_LIMIT = 200;
+export const MAX_IMAGES = 10;
+const MAX_PLAIN_BUDGET = 3900;
+
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildMaxPostText(listing) {
+  const title = String(listing.title || '').slice(0, MAX_TITLE_LIMIT);
+  const description = String(listing.description || '').slice(0, MAX_DESCRIPTION_LIMIT);
+  const sellerName =
+    listing.seller_username || listing.seller_first_name || listing.first_name || 'Продавец';
+
+  function assemble(descriptionText) {
+    const titleHtml = `<b>${escapeHtml(title)}</b>`;
+    const parts = [];
+    if (descriptionText) parts.push(escapeHtml(descriptionText));
+    const meta = [
+      backendMessages.post.priceLine(listing.price),
+      backendMessages.post.categoryLine(
+        listing.category_label || listing.category_code || '',
+        listing.subcategory_label || null
+      ),
+      backendMessages.post.phoneLine(listing.phone),
+      backendMessages.post.sellerLine(sellerName),
+      backendMessages.post.ageLine(listing.age_rating || '0+'),
+    ].map((line) => escapeHtml(line));
+    return [titleHtml, '', ...parts, '', ...meta].join('\n');
+  }
+
+  let text = assemble(description);
+  if (text.length <= MAX_TEXT_LIMIT) return text;
+
+  // Truncate the description before escaping so HTML entities and tags stay intact
+  // and the final payload never exceeds the MAX limit.
+  let low = 0;
+  let high = description.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (assemble(description.slice(0, middle)).length <= MAX_TEXT_LIMIT) low = middle;
+    else high = middle - 1;
+  }
+  text = assemble(description.slice(0, low));
+  if (text.length > MAX_TEXT_LIMIT) {
+    // Extreme edge case (huge HTML escaping expansion in metadata): fall back to plain slice.
+    text = escapeHtml(text.slice(0, MAX_PLAIN_BUDGET)).slice(0, MAX_TEXT_LIMIT);
+  }
+  return text;
+}
+
+export function buildMaxAttachments({ imageTokens = [], miniAppUrl = '', sellerUrl = '' } = {}) {
+  const attachments = imageTokens
+    .filter(Boolean)
+    .slice(0, MAX_IMAGES)
+    .map((token) => ({ type: 'image', payload: { token } }));
+
+  const buttons = [];
+  if (sellerUrl) {
+    buttons.push({
+      type: 'link',
+      text: backendMessages.buttons.sellerProfile,
+      url: sellerUrl,
+    });
+  }
+  if (miniAppUrl) {
+    buttons.push({
+      type: 'link',
+      text: backendMessages.buttons.openApp,
+      url: miniAppUrl,
+    });
+  }
+  if (buttons.length) {
+    attachments.push({ type: 'inline_keyboard', payload: { buttons: [buttons] } });
+  }
+  return attachments;
+}
+
+export function assertMaxText(text) {
+  if (typeof text !== 'string' || text.length > MAX_TEXT_LIMIT) {
+    const error = new Error(`MAX message exceeds ${MAX_TEXT_LIMIT} characters`);
+    error.code = 'max.text_too_long';
+    throw error;
+  }
+}
+
+function authHeader(token) {
+  if (!token) return {};
+  const scheme = process.env.MAX_API_AUTH_SCHEME;
+  return { Authorization: scheme ? `${scheme} ${token}` : token };
+}
+
+function isAttachmentNotReady(status, bodyText) {
+  return status === 400 && /attachment\.not\.ready/i.test(bodyText || '');
+}
+
+function retryAfterMs(headers) {
+  const raw = headers?.get?.('retry-after');
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(seconds * 1000, 15 * 60_000);
+  return 0;
+}
+
+export async function publishMaxMessage(
+  { chatId, text, attachments = [], format = 'html' },
+  token,
+  messagesUrl,
+  options = {}
+) {
+  if (!token || !chatId) throw new Error('MAX_BOT_TOKEN and target chat ID are required');
+  const {
+    fetchImpl = fetch,
+    limiter = waitForMaxRateLimit,
+    retryDelays = [500, 1000, 2000, 4000, 8000],
+  } = options;
+  assertMaxText(text);
+
+  const body = JSON.stringify({ chat_id: String(chatId), text, attachments, format });
+  await limiter(chatId);
+
+  for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
+    const response = await fetchImpl(messagesUrl, {
+      method: 'POST',
+      headers: { ...authHeader(token), 'Content-Type': 'application/json' },
+      body,
+    });
+    const responseText = await response.text();
+    let result;
+    try {
+      result = responseText ? JSON.parse(responseText) : null;
+    } catch {
+      result = null;
+    }
+
+    if (response.ok && result?.success !== false) {
+      return {
+        result,
+        message: result?.message ?? null,
+        mid: result?.message?.mid ? String(result.message.mid) : result?.mid ? String(result.mid) : null,
+      };
+    }
+
+    if (attempt < retryDelays.length && isAttachmentNotReady(response.status, responseText)) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+      continue;
+    }
+
+    const code = result?.code || result?.error?.code || result?.error || `http_${response.status}`;
+    const message = result?.message || result?.error?.message || responseText.slice(0, 500);
+    const error = new Error(`MAX post: ${code} — ${message}`);
+    error.status = response.status;
+    error.maxCode = result?.code || result?.error?.code;
+    const wait = retryAfterMs(response.headers);
+    if (wait) error.retryAfterMs = wait;
+    throw error;
+  }
+
+  throw new Error('MAX publish failed');
+}
+
+export async function uploadImage(buffer, filename, mimeType, token, uploadUrl, options = {}) {
+  const { fetchImpl = fetch, limiter = waitForMaxRateLimit } = options;
+  if (!token) throw new Error('MAX_BOT_TOKEN is required');
+  if (!filename) throw new Error('Filename is required');
+  await limiter('uploads');
+  const prepared = await fetchImpl(uploadUrl, {
+    method: 'POST',
+    headers: authHeader(token),
+  });
+  if (!prepared.ok) {
+    const error = new Error(`MAX upload preparation failed: ${prepared.status}`);
+    error.status = prepared.status;
+    throw error;
+  }
+  const data = await prepared.json();
+  if (!data.url) throw new Error('MAX upload preparation returned no URL');
+
+  const form = new FormData();
+  form.append('data', new Blob([buffer], { type: mimeType }), filename);
+  const uploaded = await fetchImpl(data.url, { method: 'POST', body: form });
+  if (!uploaded.ok) {
+    const error = new Error(`MAX image upload failed: ${uploaded.status}`);
+    error.status = uploaded.status;
+    throw error;
+  }
+  const result = await uploaded.json();
+  if (!result.token) throw new Error('MAX image upload returned no token');
+  return result.token;
+}
+
+export async function editMaxMessage(
+  { messageId, text, attachments = [], format = 'html', chatId },
+  token,
+  messagesUrl,
+  options = {}
+) {
+  const { fetchImpl = fetch, limiter = waitForMaxRateLimit } = options;
+  if (!token || !messageId) throw new Error('MAX_BOT_TOKEN and message ID are required');
+  assertMaxText(text);
+  const url = new URL(messagesUrl);
+  url.searchParams.set('message_id', String(messageId));
+  if (chatId) url.searchParams.set('chat_id', String(chatId));
+  await limiter(chatId || messageId);
+  const response = await fetchImpl(url, {
+    method: 'PUT',
+    headers: { ...authHeader(token), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, attachments, format }),
+  });
+  const responseText = await response.text();
+  let result;
+  try {
+    result = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    result = null;
+  }
+  if (!response.ok || result?.success === false) {
+    const error = new Error(
+      `MAX message edit failed: ${response.status} ${result?.message || responseText.slice(0, 300)}`
+    );
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+export async function deleteMaxMessage(messageId, token, messagesUrl, options = {}) {
+  const { fetchImpl = fetch } = options;
+  const url = new URL(messagesUrl);
+  url.searchParams.set('message_id', String(messageId));
+  const response = await fetchImpl(url, {
+    method: 'DELETE',
+    headers: authHeader(token),
+  });
+  if (!response.ok && response.status !== 404) {
+    const error = new Error(`MAX message delete failed: ${response.status} ${await response.text()}`);
+    error.status = response.status;
+    throw error;
+  }
+  return true;
+}
+
+export function createMaxClient({
+  botToken,
+  messagesUrl,
+  uploadUrl,
+  fetchImpl = fetch,
+  limiter = waitForMaxRateLimit,
+} = {}) {
+  return {
+    enabled: Boolean(botToken && messagesUrl),
+    async publish({ chatId, text, attachments, format = 'html' }) {
+      return publishMaxMessage(
+        { chatId, text, attachments, format },
+        botToken,
+        messagesUrl,
+        { fetchImpl, limiter }
+      );
+    },
+    async edit({ messageId, text, attachments, format = 'html', chatId }) {
+      return editMaxMessage(
+        { messageId, text, attachments, format, chatId },
+        botToken,
+        messagesUrl,
+        { fetchImpl, limiter }
+      );
+    },
+    async delete(messageId) {
+      return deleteMaxMessage(messageId, botToken, messagesUrl, { fetchImpl });
+    },
+    async upload(buffer, filename, mimeType) {
+      return uploadImage(buffer, filename, mimeType, botToken, uploadUrl, {
+        fetchImpl,
+        limiter,
+      });
+    },
+  };
+}
+
+export function maxProfileUrl(userId) {
+  return userId ? `https://vk.com/id${String(userId).replace(/[^\d]/g, '')}` : '';
+}
+
+export function randomGuid() {
+  return crypto.randomUUID();
+}
+

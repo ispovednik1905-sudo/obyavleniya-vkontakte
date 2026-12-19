@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: obyavleniya_test
+          POSTGRES_USER: ads_user
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ads_user -d obyavleniya_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://ads_user:test@127.0.0.1:5432/obyavleniya_test
+      TEST_DATABASE_URL: postgres://ads_user:test@127.0.0.1:5432/obyavleniya_test
+      VK_APP_ID: "123456"
+      VK_APP_SECRET: test-app-secret
+      VK_ACCESS_TOKEN: test-token
+      VK_GROUP_ID: "777"
+      VK_MINI_APP_URL: https://vk.com/app123456
+      ADMIN_TOKEN: admin-token-with-at-least-32-characters
+      PRIVACY_VERSION: "2026-12-01"
+      CORS_ORIGINS: http://localhost:5173
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run db:migrate
+      - run: npm test
+      - run: npm run build

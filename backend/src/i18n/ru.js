@@ -1,0 +1,23 @@
+export const backendMessages = {
+  post: {
+    priceFree: 'Цена: Бесплатно',
+    priceLine: (price) =>
+      price === null || price === undefined
+        ? 'Цена: Бесплатно'
+        : `Цена: ${Number(price).toLocaleString('ru-RU')} ₽`,
+    categoryLine: (label, subcategory) =>
+      `Категория: ${label}${subcategory ? ` / ${subcategory}` : ''}`,
+    phoneLine: (phone) => `Телефон: ${phone}`,
+    sellerLine: (name) => `Продавец: ${name}`,
+    ageLine: (rating) => `Возрастная маркировка: ${rating}`,
+  },
+  buttons: {
+    sellerProfile: 'Профиль продавца',
+    openApp: 'Разместить объявление',
+  },
+  alerts: {
+    syncError: (message) => `Ошибка публикации: ${message}`,
+    deleteFailed: (platform, listingId) =>
+      `Не удалось удалить публикацию ${platform} для объявления ${listingId}`,
+  },
+};
