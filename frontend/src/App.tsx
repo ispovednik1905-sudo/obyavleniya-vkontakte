@@ -7,6 +7,7 @@ import ProfilePage from './pages/ProfilePage';
 import AdminPage from './pages/AdminPage';
 import ListingDetailPage from './pages/ListingDetailPage';
 import PrivacyPage from './pages/PrivacyPage';
+import { onVkFragmentChange } from './vk';
 
 type Tab = 'search' | 'create' | 'profile' | 'admin';
 
@@ -77,9 +78,20 @@ export default function App() {
         setProfileUserId(undefined);
       }
     };
+    const applyLocation = (location: string) => {
+      const normalized = String(location || '').replace(/^#/, '');
+      const url = new URL(window.location.href);
+      url.hash = normalized ? `#${normalized}` : '';
+      if (url.hash !== window.location.hash) {
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+      sync();
+    };
+    const unsubscribe = onVkFragmentChange(applyLocation);
     window.addEventListener('hashchange', sync);
     window.addEventListener('popstate', sync);
     return () => {
+      unsubscribe();
       window.removeEventListener('hashchange', sync);
       window.removeEventListener('popstate', sync);
     };

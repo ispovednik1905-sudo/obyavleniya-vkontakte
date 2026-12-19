@@ -5,10 +5,15 @@ import { createMaxClient } from './max.js';
 import { createMediaStorage } from './upload.js';
 import { cleanupPublishQueue, processPublishQueue } from './publish-queue.js';
 import { cleanupOrphanMedia, runRetention } from './maintenance.js';
+import { recordVkApiCall } from './vk-usage.js';
 
 const config = loadConfig();
 const pool = createPool(config);
-const vk = createVkClient({ apiUrl: config.vkApiUrl, apiVersion: config.vkApiVersion });
+const vk = createVkClient({
+  apiUrl: config.vkApiUrl,
+  apiVersion: config.vkApiVersion,
+  onCall: (method) => recordVkApiCall(pool, config, method),
+});
 const max = createMaxClient({
   botToken: config.maxBotToken,
   messagesUrl: config.maxMessagesUrl,

@@ -74,7 +74,7 @@ export function loadConfig(env = process.env) {
   const vkMiniAppUrl = optional(
     env,
     'VK_MINI_APP_URL',
-    vkAppId ? `https://vk.com/app${vkAppId}` : ''
+    vkAppId ? `https://vk.ru/app${vkAppId}` : ''
   );
 
   const corsOrigins = optional(env, 'CORS_ORIGINS', isProduction ? '' : 'http://localhost:5173')
@@ -95,9 +95,15 @@ export function loadConfig(env = process.env) {
     vkAppId,
     vkAppSecret: optional(env, 'VK_APP_SECRET'),
     vkAccessToken: optional(env, 'VK_ACCESS_TOKEN'),
+    vkGetByIdToken: optional(env, 'VK_GET_BY_ID_TOKEN'),
     vkGroupId,
     vkApiVersion: optional(env, 'VK_API_VERSION', '5.199'),
-    vkApiUrl: optional(env, 'VK_API_URL', 'https://api.vk.com/method'),
+    vkApiUrl: optional(env, 'VK_API_URL', 'https://api.vk.ru/method'),
+    vkApiMonthlyLimit: parseInteger(env, 'VK_API_MONTHLY_LIMIT', {
+      min: 100,
+      max: 1_000_000_000,
+      fallback: 10_000,
+    }),
     vkMiniAppUrl,
     vkRequireMembership: parseBool(env.VK_REQUIRE_GROUP_MEMBERSHIP),
     vkLaunchMaxAgeSeconds: parseInteger(env, 'VK_LAUNCH_MAX_AGE_SECONDS', {

@@ -18,7 +18,7 @@ function launch(userId) {
 
 function createControllableVk() {
   const deleted = [];
-  const state = { failDelete: false };
+  const state = { failDelete: false, failCode: 10, wallPostCalls: 0 };
   let nextPost = 500;
   return {
     deleted,
@@ -33,13 +33,14 @@ function createControllableVk() {
       return `photo-777_${nextPost}`;
     },
     async wallPost() {
+      state.wallPostCalls += 1;
       nextPost += 1;
       return { postId: String(nextPost) };
     },
     async wallDelete({ postId }) {
       if (state.failDelete) {
-        const error = new Error('VK wall.delete error 15: Access denied');
-        error.vkCode = 15;
+        const error = new Error(`VK wall.delete error ${state.failCode}: test failure`);
+        error.vkCode = state.failCode;
         throw error;
       }
       deleted.push(String(postId));
@@ -208,6 +209,85 @@ test(
       const gone = await pool.query('SELECT 1 FROM listings WHERE id = $1', [id]);
       assert.equal(gone.rows.length, 0);
       assert.ok(vk.deleted.includes(postId));
+    });
+
+    await t.test('permanent hide failures are not retried by cron and are audited', async () => {
+      const { id, postId } = await createAndPublish();
+      const reject = await app.inject({
+        method: 'POST',
+        url: `/api/moderation/${id}/reject`,
+        headers: { authorization: `Bearer ${TEST_ADMIN_TOKEN}` },
+        payload: { reason: 'manual_reject' },
+      });
+      assert.equal(reject.statusCode, 202);
+
+      vk.state.failDelete = true;
+      vk.state.failCode = 15;
+      await processPublishQueue(ctx);
+      const failed = await pool.query(
+        "SELECT status, last_error FROM publish_queue WHERE listing_id = $1 AND action = 'hide'",
+        [id]
+      );
+      assert.equal(failed.rows[0].status, 'failed');
+      assert.match(failed.rows[0].last_error, /^permanent:/);
+      const listing = await pool.query('SELECT status, sync_status, vk_post_id FROM listings WHERE id = $1', [
+        id,
+      ]);
+      assert.equal(listing.rows[0].status, 'blocked');
+      assert.equal(listing.rows[0].sync_status, 'hidden');
+      assert.equal(listing.rows[0].vk_post_id, postId);
+
+      const audit = await pool.query(
+        "SELECT action, entity_id FROM admin_actions WHERE action = 'queue.permanent_failure' AND entity_id = $1",
+        [String(id)]
+      );
+      assert.ok(audit.rows.length >= 1);
+
+      await pool.query(
+        "UPDATE publish_queue SET updated_at = NOW() - INTERVAL '2 hours' WHERE listing_id = $1 AND action = 'hide'",
+        [id]
+      );
+      const cleanup = await cleanupPublishQueue(ctx);
+      assert.equal(cleanup.retried, 0);
+      const stillFailed = await pool.query(
+        "SELECT status, last_error FROM publish_queue WHERE listing_id = $1 AND action = 'hide'",
+        [id]
+      );
+      assert.equal(stillFailed.rows[0].status, 'failed');
+      assert.equal(stillFailed.rows[0].last_error.startsWith('permanent:'), true);
+
+      vk.state.failDelete = false;
+      vk.state.failCode = 10;
+    });
+
+    await t.test('publish tasks older than the VK guid window fail permanently', async () => {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/listings',
+        headers: launch(42),
+        payload: createPayload(),
+      });
+      assert.equal(created.statusCode, 202);
+      const id = created.json().id;
+      await pool.query(
+        "UPDATE publish_queue SET created_at = NOW() - INTERVAL '2 hours' WHERE listing_id = $1 AND action = 'publish'",
+        [id]
+      );
+      const beforeCalls = vk.state.wallPostCalls;
+      await processPublishQueue(ctx);
+      assert.equal(vk.state.wallPostCalls, beforeCalls);
+      const listing = await pool.query('SELECT status, publish_error, vk_post_id FROM listings WHERE id = $1', [
+        id,
+      ]);
+      assert.equal(listing.rows[0].status, 'failed');
+      assert.match(listing.rows[0].publish_error, /guid window/i);
+      assert.equal(listing.rows[0].vk_post_id, null);
+      const task = await pool.query(
+        "SELECT status, last_error FROM publish_queue WHERE listing_id = $1 AND action = 'publish'",
+        [id]
+      );
+      assert.equal(task.rows[0].status, 'failed');
+      assert.match(task.rows[0].last_error, /^permanent:/);
     });
 
     await t.test('reconciliation creates missing publish, hide and delete tasks', async () => {

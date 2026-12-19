@@ -100,6 +100,8 @@ export type AdminStats = {
   complaints: number;
   queue: QueueStats;
   maxCrosspostEnabled: boolean;
+  vkApiCallsMonth?: number;
+  vkApiMonthlyLimit?: number;
 };
 
 export type Complaint = {

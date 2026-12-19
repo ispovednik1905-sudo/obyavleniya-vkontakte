@@ -60,6 +60,9 @@ test('development config gets sane defaults', () => {
   assert.equal(config.maintenance.retentionAdminActionsDays, 365);
   assert.equal(config.maintenance.retentionWebhookDays, 30);
   assert.equal(config.mediaUrlTtlSeconds, 3600);
+  assert.equal(config.vkApiUrl, 'https://api.vk.ru/method');
+  assert.equal(config.vkApiMonthlyLimit, 10000);
+  assert.equal(config.vkGetByIdToken, '');
   assert.equal('maxAlertChatId' in config, false);
 });
 
@@ -76,9 +79,14 @@ test('maintenance and signed media env overrides are validated', () => {
     RETENTION_ADMIN_ACTIONS_DAYS: '90',
     RETENTION_WEBHOOK_DAYS: '10',
     VK_LAUNCH_MAX_AGE_SECONDS: '7200',
+    VK_GET_BY_ID_TOKEN: 'verify-token',
+    VK_API_MONTHLY_LIMIT: '50000',
+    VK_API_URL: 'https://api.vk.ru/method',
   });
   assert.equal(config.mediaUrlSecret, 'media-secret');
   assert.equal(config.vkLaunchMaxAgeSeconds, 7200);
+  assert.equal(config.vkGetByIdToken, 'verify-token');
+  assert.equal(config.vkApiMonthlyLimit, 50000);
   assert.deepEqual(config.maintenance, {
     mediaOrphanTtlHours: 12,
     mediaCleanupIntervalMs: 120000,
@@ -115,5 +123,5 @@ test('quota overrides are validated', () => {
 
 test('VK mini app URL is derived from the app id when omitted', () => {
   const config = loadConfig({ ...base, NODE_ENV: 'test', VK_APP_ID: '555' });
-  assert.equal(config.vkMiniAppUrl, 'https://vk.com/app555');
+  assert.equal(config.vkMiniAppUrl, 'https://vk.ru/app555');
 });

@@ -4,19 +4,30 @@ import App from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider } from './components/Toast';
 import { t } from './i18n/ru';
-import { initVkBridge, initVkTheme } from './vk';
+import {
+  hydrateHashFromLaunch,
+  hydrateHashFromVkBridge,
+  initVkBridge,
+  initVkTheme,
+} from './vk';
 import './styles.css';
 
 document.title = t('app.name');
-void initVkBridge();
-void initVkTheme();
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ErrorBoundary>
-      <ToastProvider>
-        <App />
-      </ToastProvider>
-    </ErrorBoundary>
-  </React.StrictMode>
-);
+async function bootstrap() {
+  await initVkBridge();
+  hydrateHashFromLaunch();
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <ErrorBoundary>
+        <ToastProvider>
+          <App />
+        </ToastProvider>
+      </ErrorBoundary>
+    </React.StrictMode>
+  );
+  void initVkTheme();
+  void hydrateHashFromVkBridge();
+}
+
+void bootstrap();

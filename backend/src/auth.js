@@ -44,8 +44,9 @@ function matchesSignature(expectedDigest, receivedSign) {
 /**
  * Verifies VK Mini App launch parameters.
  *
- * VK signs the decoded launch parameters sorted by key and joined with "&":
- * HMAC-SHA256(secret, "key=value&key2=value2..."), base64/base64url encoded.
+ * VK signs only parameters with the vk_ prefix, sorted by key, with URL-encoded
+ * keys and values joined by "&":
+ * HMAC-SHA256(secret, "vk_key=value&vk_key2=value2..."), base64/base64url encoded.
  */
 export function verifyVkLaunchParamsDetailed(launchParams, appSecret, options = {}) {
   const {
@@ -96,8 +97,12 @@ export function verifyVkLaunchParamsDetailed(launchParams, appSecret, options = 
     if (String(appIdRaw || '') !== String(expectedAppId)) return { ok: false, reason: 'app' };
   }
 
-  const entries = [...params.entries()].sort(([a], [b]) => a.localeCompare(b));
-  const checkString = entries.map(([key, value]) => `${key}=${value}`).join('&');
+  const entries = [...params.entries()]
+    .filter(([key]) => key.startsWith('vk_'))
+    .sort(([a], [b]) => a.localeCompare(b));
+  const checkString = entries
+    .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+    .join('&');
   const calculated = crypto.createHmac('sha256', appSecret).update(checkString).digest();
   if (!matchesSignature(calculated, sign)) return { ok: false, reason: 'invalid' };
 
@@ -170,14 +175,13 @@ export function createAuthService({ pool, config, vk, now = Date.now }) {
     }
   }
 
-  async function loadProfile(user) {
-    if (user.username || user.first_name || user.photo_url) return user;
-    if (!vk || !config.vkAccessToken) return user;
+  async function loadProfileFromVk(user) {
+    if (!vk || !config.vkAccessToken) return null;
     const cached = profiles.get(user.id);
-    if (cached) return { ...user, ...cached };
+    if (cached) return cached;
     try {
       const [profile] = await vk.usersGet([user.id], config.vkAccessToken);
-      if (!profile) return user;
+      if (!profile) return null;
       const loaded = {
         username: profile.screen_name || profile.domain || '',
         first_name: profile.first_name || '',
@@ -185,9 +189,9 @@ export function createAuthService({ pool, config, vk, now = Date.now }) {
         photo_url: profile.photo_200 || profile.photo_100 || '',
       };
       profiles.set(user.id, loaded);
-      return { ...user, ...loaded };
+      return loaded;
     } catch {
-      return user;
+      return null;
     }
   }
 
@@ -197,8 +201,25 @@ export function createAuthService({ pool, config, vk, now = Date.now }) {
       if (result.reason === 'expired' || result.reason === 'future') throw appErrors.authExpired();
       throw appErrors.authInvalid();
     }
-    const vkUser = await loadProfile(result.user);
-    const dbUser = await upsertUser(pool, vkUser);
+
+    let vkUser = { ...result.user };
+    let dbUser = await upsertUser(pool, vkUser);
+    const hasStoredProfile = Boolean(dbUser.username || dbUser.first_name || dbUser.photo_url);
+    if (!hasStoredProfile) {
+      const loaded = await loadProfileFromVk(vkUser);
+      if (loaded) {
+        vkUser = { ...vkUser, ...loaded };
+        dbUser = await upsertUser(pool, vkUser);
+      }
+    } else {
+      vkUser = {
+        ...vkUser,
+        username: dbUser.username || '',
+        first_name: dbUser.first_name || '',
+        last_name: dbUser.last_name || '',
+        photo_url: dbUser.photo_url || '',
+      };
+    }
     return { vkUser, dbUser, platform: 'vk', launchParams: result.params || null };
   }
 
@@ -276,7 +297,7 @@ let isMember;
     } catch {
       isMember = false;
     }
-    membership.set(cacheKey, { value: isMember, expiresAt: now() + 5 * 60_000 });
+    membership.set(cacheKey, { value: isMember, expiresAt: now() + 30 * 60_000 });
     return isMember;
   }
 

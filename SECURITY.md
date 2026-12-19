@@ -4,6 +4,7 @@
 
 - Все runtime-секреты — только в окружении/`.env` на сервере, права `600`, владелец — сервисный пользователь. `.env` не коммитится и не копируется в образ.
 - В production обязательны `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN`. Дополнительно задайте отдельный `MEDIA_URL_SECRET` для подписи URL непубличных фото.
+- `VK_GET_BY_ID_TOKEN` — опциональный отдельный ключ (service/user) для `wall.getById` при проверке удаления поста; не публиковать и не логировать, хранить только в `.env`/секретах.
 - Если `MEDIA_URL_SECRET` не задан, ключ подписи медиа детерминированно выводится из `VK_APP_SECRET`. Ротация `VK_APP_SECRET` при этом инвалидирует выданные ссылки.
 - `POSTGRES_PASSWORD` используется только для подключения API/воркера/миграций к PostgreSQL.
 - `MAX_BOT_TOKEN` и `MAX_PUBLISH_CHAT_ID` опциональны и относятся только к исходящему кросспосту VK → MAX.
@@ -15,7 +16,8 @@
 
 | Секрет | Периодичность / повод | Порядок |
 |---|---|---|
-| `VK_ACCESS_TOKEN` | при утечке, смене администратора сообщества, отзыве прав | перевыпустить токен сообщества в VK с правами `wall`, `photos`, `groups` → обновить `.env` → перезапустить `api` и `worker` |
+| `VK_ACCESS_TOKEN` | при утечке, смене администратора сообщества, отзыве прав | перевыпустить ключ доступа в VK (права уточнять по актуальной документации VK: `wall`/`photos`/`groups`) → обновить `.env` → перезапустить `api` и `worker` |
+| `VK_GET_BY_ID_TOKEN` | при утечке/ротации | перевыпустить service/user-ключ для `wall.getById` → обновить `.env` → перезапустить `api` и `worker` |
 | `VK_APP_SECRET` | при утечке или смене ключа приложения | перевыпустить защищённый ключ в настройках VK Mini App → обновить `.env` → перезапустить `api` и `worker` |
 | `MEDIA_URL_SECRET` | при утечке, планово | `openssl rand -hex 32` → `.env` → перезапустить `api`; старые подписанные ссылки перестанут работать (TTL 1 ч) |
 | `ADMIN_TOKEN` | каждые 90 дней или при утечке | `openssl rand -hex 32` (не короче 32 символов) → `.env` → перезапустить `api` |
@@ -61,7 +63,8 @@
 - Исходящий контур: Russian Trusted Root CA устанавливается в образах `api`/`worker` (`NODE_EXTRA_CA_CERTS`).
 - Запрещено отключать проверку TLS: `NODE_TLS_REJECT_UNAUTHORIZED=0`, `curl -k`, `rejectUnauthorized: false`.
 - Нижние CA Минцифры не пинить — MAX/VK ротируют их самостоятельно.
-- CSP страницы разрешает встраивание в iframe только `vk.com` и доменам VK (`frame-ancestors`), `X-Frame-Options` намеренно отключён для desktop-версии VK.
+- CSP страницы разрешает встраивание в iframe только доменам VK (`vk.com`, `vk.ru`, `m.vk.ru`, `vk.me`, `vk-apps.com` — `frame-ancestors`), `X-Frame-Options` намеренно отключён для desktop-версии VK.
+- Запросы к VK API идут на `api.vk.ru` с заголовком `Authorization: Bearer`; токены не передаются в query string и не логируются. Подпись launch params проверяется только по параметрам `vk_` с URL-кодированием значений (по алгоритму VK), прочие параметры (например, `hash`) в подпись не входят.
 
 ## 7. Реагирование на инцидент
 
@@ -78,7 +81,8 @@
 
 - [ ] `.env` с правами `600`, секреты не в git; GitHub PAT/токены не хранятся в remote URL.
 - [ ] Root-вход по паролю отключён, ключи ротированы.
-- [ ] Заданы `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN` (≥ 32 символов), `MEDIA_URL_SECRET`, `POSTGRES_PASSWORD`.
+- [ ] Заданы `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN` (≥ 32 символов), `MEDIA_URL_SECRET`, `POSTGRES_PASSWORD`; при необходимости — `VK_GET_BY_ID_TOKEN`.
+- [ ] Проверены права `VK_ACCESS_TOKEN` на реальном сообществе (актуальная документация VK не подтверждает ключ сообщества для `wall.post`/`photos.*`/`wall.getById`).
 - [ ] `AUDIT`: `npm audit --omit=dev --audit-level=high` — 0 high; CI зелёный.
 - [ ] Обратный прокси настроен на HTTPS и `TRUST_PROXY=1`; порты БД и API доступны только с loopback.
 - [ ] Миграции применены (`migrate` завершился успешно до старта `api`/`worker`).

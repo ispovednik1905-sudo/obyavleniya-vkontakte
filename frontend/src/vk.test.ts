@@ -67,3 +67,59 @@ describe('VK theme helper', () => {
     expect(document.documentElement.dataset.vkTheme).toBe('light');
   });
 });
+
+describe('VK launch hash and fragment events', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    bridgeMock.send.mockReset();
+    bridgeMock.subscribe.mockReset();
+    bridgeMock.send.mockResolvedValue({});
+    bridgeMock.subscribe.mockImplementation(() => () => {});
+    window.history.replaceState({}, '', '/?vk_user_id=42&sign=abc&hash=user%3D42');
+  });
+
+  it('hydrates the initial app hash from the VK launch hash parameter', async () => {
+    const vk = await import('./vk');
+    expect(vk.initialLaunchHash()).toBe('user=42');
+    expect(vk.hydrateHashFromLaunch()).toBe(true);
+    expect(window.location.hash).toBe('#user=42');
+    expect(window.location.search).toBe('?vk_user_id=42&sign=abc&hash=user%3D42');
+
+    window.history.replaceState({}, '', '/?vk_user_id=42&sign=abc&hash=listing%3D7#user=42');
+    expect(vk.applyLaunchHash('listing=7')).toBe(false);
+    expect(window.location.hash).toBe('#user=42');
+  });
+
+  it('opens the seller profile from the VK launch hash while keeping the launch header', async () => {
+    const vk = await import('./vk');
+    const app = await import('./App');
+    vk.hydrateHashFromLaunch();
+    expect(app.readProfileUserId()).toBe('42');
+    expect(vk.vkAuthHeaders()['X-VK-Launch-Params']).toContain('hash=user%3D42');
+  });
+
+  it('reads hash via VKWebAppGetLaunchParams and forwards VKWebAppChangeFragment', async () => {
+    window.history.replaceState({}, '', '/?vk_user_id=42&sign=abc');
+    bridgeMock.send.mockImplementation(async (method?: string) => {
+      if (method === 'VKWebAppGetLaunchParams') return { hash: 'listing=9' };
+      return {};
+    });
+    const listeners: Array<(event: any) => void> = [];
+    bridgeMock.subscribe.mockImplementation((callback: (event: any) => void) => {
+      listeners.push(callback);
+      return () => {};
+    });
+    const vk = await import('./vk');
+    const seen: string[] = [];
+    const unsubscribe = vk.onVkFragmentChange((location) => seen.push(location));
+
+    expect(await vk.hydrateHashFromVkBridge()).toBe(true);
+    expect(window.location.hash).toBe('#listing=9');
+
+    for (const listener of listeners) {
+      listener({ detail: { type: 'VKWebAppChangeFragment', data: { location: 'user=55' } } });
+    }
+    expect(seen).toContain('user=55');
+    unsubscribe();
+  });
+});

@@ -39,11 +39,15 @@ test('helmet allows VK iframes and omits X-Frame-Options', async () => {
     assert.equal(response.headers['x-frame-options'], undefined);
     const csp = String(response.headers['content-security-policy'] || '');
     assert.match(csp, /frame-ancestors 'self' https:\/\/vk\.com https:\/\/\*\.vk\.com/);
+    assert.match(csp, /https:\/\/vk\.ru/);
+    assert.match(csp, /https:\/\/\*\.vk\.ru/);
     assert.match(csp, /https:\/\/\*\.vk\.me/);
     assert.match(csp, /https:\/\/\*\.vk-apps\.com/);
     assert.match(csp, /script-src 'self'/);
     assert.match(csp, /style-src 'self' 'unsafe-inline'/);
-    assert.match(csp, /img-src 'self' data: blob: https:\/\/\*\.userapi\.com https:\/\/vk\.com/);
+    assert.match(csp, /img-src [^;]*https:\/\/\*\.userapi\.com/);
+    assert.match(csp, /img-src [^;]*https:\/\/\*\.vkuserphoto\.ru/);
+    assert.match(csp, /img-src [^;]*https:\/\/\*\.vk\.com/);
     assert.match(csp, /connect-src 'self'/);
     assert.match(csp, /object-src 'none'/);
     assert.match(csp, /base-uri 'self'/);

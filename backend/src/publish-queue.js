@@ -3,7 +3,24 @@ import path from 'node:path';
 import { loadListingMedia } from './listing-media.js';
 import { buildVkPostText, loadListingForPublish } from './publish.js';
 import { buildMaxAttachments, buildMaxPostText, miniAppProfileUrl } from './max.js';
+import { isRetryableVkError } from './vk.js';
 import { backendMessages } from './i18n/ru.js';
+
+export const VK_GUID_TTL_MS = 60 * 60 * 1000;
+
+function permanentFailure(message) {
+  const error = new Error(message);
+  error.permanent = true;
+  error.retryable = false;
+  return error;
+}
+
+function isGuidWindowExceeded(job, now = Date.now()) {
+  if (job.action !== 'publish' || job.platform !== 'vk' || !job.created_at) return false;
+  const createdAt = new Date(job.created_at).getTime();
+  if (!Number.isFinite(createdAt)) return false;
+  return now - createdAt >= VK_GUID_TTL_MS;
+}
 
 export const QUEUE_STATUS = {
   pending: 'pending',
@@ -67,21 +84,38 @@ async function publishToVk(job, ctx) {
     return { skipped: `status_${listing.status}` };
   }
   if (listing.moderation_status !== 'approved') return { skipped: 'moderation_not_approved' };
-  if (!config.vkAccessToken) throw new Error('VK_ACCESS_TOKEN is required for publication');
-  if (!config.vkGroupId) throw new Error('VK_GROUP_ID is required for publication');
+  if (!config.vkAccessToken) throw permanentFailure('VK_ACCESS_TOKEN is required for publication');
+  if (!config.vkGroupId) throw permanentFailure('VK_GROUP_ID is required for publication');
+  if (isGuidWindowExceeded(job)) {
+    throw permanentFailure('VK wall.post guid window of 1 hour exceeded; manual republish required');
+  }
 
   const media = await loadListingMedia(pool, config.mediaDirectory, listing.id);
-  const attachments = [];
+  const items = [];
   for (const item of media) {
-    const buffer = await fs.readFile(item.file_path);
-    const attachment = await vk.uploadWallPhoto(
-      buffer,
-      item.mime_type,
-      path.basename(item.original_name || 'photo.jpg'),
-      config.vkGroupId,
-      config.vkAccessToken
-    );
-    attachments.push(attachment);
+    items.push({
+      buffer: await fs.readFile(item.file_path),
+      mimeType: item.mime_type,
+      filename: path.basename(item.original_name || 'photo.jpg'),
+    });
+  }
+  let attachments = [];
+  if (items.length) {
+    if (typeof vk.uploadWallPhotos === 'function') {
+      attachments = await vk.uploadWallPhotos(items, config.vkGroupId, config.vkAccessToken);
+    } else {
+      for (const item of items) {
+        attachments.push(
+          await vk.uploadWallPhoto(
+            item.buffer,
+            item.mimeType,
+            item.filename,
+            config.vkGroupId,
+            config.vkAccessToken
+          )
+        );
+      }
+    }
   }
 
   const text = buildVkPostText(listing);
@@ -169,11 +203,12 @@ async function deletePlatformPost(job, ctx) {
   if (job.platform === 'vk') {
     if (!listing.vk_post_id) return { skipped: 'no_post' };
     if (!config.vkAccessToken || !config.vkGroupId) {
-      throw new Error('VK credentials are required to delete the publication');
+      throw permanentFailure('VK credentials are required to delete the publication');
     }
     await vk.wallDelete(
       { groupId: config.vkGroupId, postId: listing.vk_post_id },
-      config.vkAccessToken
+      config.vkAccessToken,
+      { verifyToken: config.vkGetByIdToken || config.vkAccessToken }
     );
     await pool.query('UPDATE listings SET vk_post_id = NULL WHERE id = $1', [listing.id]);
     return { deleted: String(listing.vk_post_id) };
@@ -182,14 +217,14 @@ async function deletePlatformPost(job, ctx) {
   if (job.platform === 'max') {
     if (!listing.max_message_id) return { skipped: 'no_post' };
     if (!config.maxCrosspostEnabled || !max) {
-      throw new Error('MAX credentials are required to delete the publication');
+      throw permanentFailure('MAX credentials are required to delete the publication');
     }
     await max.delete(listing.max_message_id);
     await pool.query('UPDATE listings SET max_message_id = NULL WHERE id = $1', [listing.id]);
     return { deleted: String(listing.max_message_id) };
   }
 
-  throw new Error(`Unknown platform: ${job.platform}`);
+  throw permanentFailure(`Unknown platform: ${job.platform}`);
 }
 
 async function setPendingActionSyncState(pool, listingId) {
@@ -266,26 +301,58 @@ async function failJob(job, error, ctx) {
   const { pool, config } = ctx;
   const isPublish = job.action === 'publish';
   const maxAttempts = isPublish ? config.queue.maxAttempts : config.queue.maxDeleteAttempts;
-  const terminal = Number(job.attempts) >= maxAttempts;
   const delay = retryDelay(job, config, error);
+  const guidWindowExceeded =
+    isPublish &&
+    job.platform === 'vk' &&
+    job.created_at &&
+    Date.now() - new Date(job.created_at).getTime() + delay >= VK_GUID_TTL_MS;
+  const permanent = !isRetryableVkError(error) || guidWindowExceeded;
+  const terminal = permanent || Number(job.attempts) >= maxAttempts;
   const message = String(error?.message || error).slice(0, 2000);
+  const errorText = `${job.platform}: ${message}`;
+  const storedError = permanent ? `permanent: ${errorText}` : errorText;
 
   await pool.query(
     `UPDATE publish_queue
      SET status = $2, last_error = $3, updated_at = NOW(),
          next_retry_at = NOW() + ($4 * INTERVAL '1 millisecond')
      WHERE id = $1`,
-    [job.id, terminal ? 'failed' : 'pending', `${job.platform}: ${message}`, delay]
+    [job.id, terminal ? 'failed' : 'pending', storedError, delay]
   );
 
   await recordLog(pool, {
     sourceId: job.listing_id,
     targetPlatform: job.platform,
     status: 'error',
-    error: `${job.action}: ${message}`,
+    error: `${job.action}: ${message}${permanent ? ' (permanent)' : ''}`,
   });
 
+  if (job.action === 'delete' || job.action === 'hide') {
+    await setPendingActionSyncState(pool, job.listing_id);
+  }
+
   if (!terminal) return;
+
+  if (permanent) {
+    try {
+      await pool.query(
+        `INSERT INTO admin_actions (actor_id, action, entity, entity_id, payload)
+         VALUES ('system', 'queue.permanent_failure', 'listing', $1, $2)`,
+        [
+          String(job.listing_id),
+          JSON.stringify({
+            platform: job.platform,
+            action: job.action,
+            error: message.slice(0, 500),
+            guid_window_exceeded: Boolean(guidWindowExceeded),
+          }),
+        ]
+      );
+    } catch {
+      // Audit logging must not break queue failure handling.
+    }
+  }
 
   if (isPublish && job.platform === 'vk') {
     await pool.query(
@@ -296,14 +363,12 @@ async function failJob(job, error, ctx) {
   }
 
   if (job.action === 'delete' || job.action === 'hide') {
-    await setPendingActionSyncState(pool, job.listing_id);
-    if (!terminal) return;
     const reason = `${job.platform}_${job.action}_failed`;
     await recordLog(pool, {
       sourceId: job.listing_id,
       targetPlatform: job.platform,
       status: 'error',
-      error: `${reason}: ${message}`,
+      error: `${reason}: ${message}${permanent ? ' (permanent)' : ''}`,
     });
   }
 }
@@ -380,6 +445,7 @@ export async function cleanupPublishQueue(ctx) {
        AND q.action IN ('delete', 'hide')
        AND (l.sync_status IN ('deleting', 'hidden') OR l.status IN ('deleting', 'hidden', 'blocked'))
        AND ($1::boolean OR q.platform <> 'max')
+       AND COALESCE(q.last_error, '') NOT LIKE 'permanent:%'
        AND q.updated_at < NOW() - INTERVAL '1 hour'
      LIMIT 50`,
     [maxCrosspostEnabled]

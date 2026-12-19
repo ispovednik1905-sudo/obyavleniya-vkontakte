@@ -138,6 +138,7 @@ export const ru: Record<string, string> = {
   'admin.stats.queuePending': 'В очереди',
   'admin.stats.queueFailed': 'Ошибки очереди',
   'admin.stats.maxCrosspost': 'Кросспост в МАКС',
+  'admin.stats.vkApiUsage': 'Запросы VK API за месяц: {calls} / {limit}',
   'admin.users.title': 'Администраторы и модераторы',
   'admin.users.vkId': 'VK ID',
   'admin.users.role': 'Роль',

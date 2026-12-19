@@ -195,6 +195,14 @@ export default function AdminPage() {
             <p>{t('admin.stats.queuePending')}: {stats.queue.pending}</p>
             <p>{t('admin.stats.queueFailed')}: {stats.queue.failed}</p>
             <p>{t('admin.stats.maxCrosspost')}: {stats.maxCrosspostEnabled ? t('common.yes') : t('common.no')}</p>
+            {typeof stats.vkApiCallsMonth === 'number' ? (
+              <p>
+                {t('admin.stats.vkApiUsage', {
+                  calls: stats.vkApiCallsMonth,
+                  limit: stats.vkApiMonthlyLimit ?? 10000,
+                })}
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -14,6 +14,7 @@ import { createVkClient } from './vk.js';
 import { createMaxClient } from './max.js';
 import { appErrorBody, isAppError } from './errors.js';
 import { createSlidingWindowLimiter } from './rate-limiter.js';
+import { recordVkApiCall } from './vk-usage.js';
 import { registerPublicRoutes } from './routes/public.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerListingRoutes } from './routes/listings.js';
@@ -38,12 +39,23 @@ export async function buildApp({ config, pool, logger = true, vk, max, storage }
           "'self'",
           'https://vk.com',
           'https://*.vk.com',
+          'https://vk.ru',
+          'https://*.vk.ru',
           'https://*.vk.me',
           'https://*.vk-apps.com',
         ],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https://*.userapi.com', 'https://vk.com'],
+        imgSrc: [
+          "'self'",
+          'data:',
+          'blob:',
+          'https://*.userapi.com',
+          'https://*.vkuserphoto.ru',
+          'https://*.vk.com',
+          'https://vk.com',
+          'https://vk.ru',
+        ],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -90,17 +102,15 @@ export async function buildApp({ config, pool, logger = true, vk, max, storage }
     }
   });
 
-  const auth = createAuthService({ pool, config, vk: vk || createVkClient({
-    apiUrl: config.vkApiUrl,
-    apiVersion: config.vkApiVersion,
-  }) });
-  const mediaStorage = storage || createMediaStorage({ config });
   const vkClient =
     vk ||
     createVkClient({
       apiUrl: config.vkApiUrl,
       apiVersion: config.vkApiVersion,
+      onCall: (method) => recordVkApiCall(pool, config, method),
     });
+  const auth = createAuthService({ pool, config, vk: vkClient });
+  const mediaStorage = storage || createMediaStorage({ config });
   const maxClient =
     max ||
     createMaxClient({

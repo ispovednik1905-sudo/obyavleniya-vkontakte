@@ -1,6 +1,7 @@
 ﻿import { appErrors } from '../errors.js';
 import { invalidateCategoriesCache } from './public.js';
 import { queueStats } from '../publish-queue.js';
+import { getVkApiUsageMonth } from '../vk-usage.js';
 import {
   adminUserBodySchema,
   categoryBodySchema,
@@ -60,12 +61,13 @@ export function registerAdminRoutes(app, ctx) {
 
   app.get('/api/admin/stats', async (request) => {
     await admin(request);
-    const [listings, complaints, queue] = await Promise.all([
+    const [listings, complaints, queue, vkApiCallsMonth] = await Promise.all([
       pool.query(
         `SELECT status, COUNT(*)::int AS count FROM listings GROUP BY status`
       ),
       pool.query('SELECT COUNT(*)::int AS count FROM complaints'),
       queueStats(pool),
+      getVkApiUsageMonth(pool),
     ]);
     const byStatus = {};
     for (const row of listings.rows) byStatus[row.status] = row.count;
@@ -73,6 +75,8 @@ export function registerAdminRoutes(app, ctx) {
       listings: byStatus,
       complaints: complaints.rows[0]?.count || 0,
       queue,
+      vkApiCallsMonth,
+      vkApiMonthlyLimit: ctx.config.vkApiMonthlyLimit,
       maxCrosspostEnabled: ctx.config.maxCrosspostEnabled,
     };
   });
