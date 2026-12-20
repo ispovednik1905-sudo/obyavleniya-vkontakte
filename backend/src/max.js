@@ -25,18 +25,18 @@ export function buildMaxPostText(listing) {
 
   function assemble(descriptionText) {
     const sourceHtml = `<b>${escapeHtml(backendMessages.post.sourceLine)}</b>`;
-    const titleHtml = `<b>${escapeHtml(title)}</b>`;
+    const titleHtml = `<b>${escapeHtml(backendMessages.post.vkTitleLine(title))}</b>`;
     const parts = [];
     if (descriptionText) parts.push(escapeHtml(descriptionText));
-    const priceCategoryLine = `${backendMessages.post.priceLine(listing.price)} ${backendMessages.post.categoryLine(
-      listing.category_label || listing.category_code || '',
-      listing.subcategory_label || null
-    )}`;
     const meta = [
-      priceCategoryLine,
-      backendMessages.post.phoneLine(listing.phone),
-      backendMessages.post.sellerLine(sellerName),
-      backendMessages.post.ageLine(listing.age_rating || '0+'),
+      backendMessages.post.vkPriceLine(listing.price),
+      backendMessages.post.vkCategoryLine(
+        listing.category_label || listing.category_code || '',
+        listing.subcategory_label || null
+      ),
+      backendMessages.post.vkPhoneLine(listing.phone),
+      backendMessages.post.vkSellerLine(sellerName),
+      backendMessages.post.vkAgeLine(listing.age_rating || '0+'),
     ].map((line) => escapeHtml(line));
     const linkLines = listing.vk_url
       ? [escapeHtml(backendMessages.post.vkLinkLine(listing.vk_url))]

@@ -38,9 +38,13 @@ test('builds an HTML post with a bold title and escaped user content', () => {
   });
   assert.match(
     text,
-    /^<b>Объявление из ВКонтакте<\/b>\n<b>Телефон &lt;iPhone&gt;<\/b>\nСостояние &amp; хорошее/
+    /^<b>Объявление из ВКонтакте<\/b>\n<b>📌 Телефон &lt;iPhone&gt;<\/b>\nСостояние &amp; хорошее/
   );
-  assert.match(text, /Цена: 1\s000 ₽ Категория: Электроника \/ Телефоны/);
+  assert.match(text, /💰 Цена: 1\s000 ₽/);
+  assert.match(text, /📂 Категория: Электроника \/ Телефоны/);
+  assert.match(text, /📞 Телефон: \+7 999 000-00-00/);
+  assert.match(text, /👤 Продавец: seller/);
+  assert.match(text, /🔹 Возрастная маркировка: 16\+/);
   assert.match(text, /Открыть объявление во ВКонтакте: https:\/\/vk\.ru\/wall-240920529_3/);
   assert.ok(text.length <= MAX_TEXT_LIMIT);
 });
@@ -56,7 +60,7 @@ test('keeps the final HTML payload within 4000 characters even after escaping', 
     age_rating: '0+',
   });
   assert.ok(text.length <= MAX_TEXT_LIMIT, `length ${text.length}`);
-  assert.match(text, /^<b>Объявление из ВКонтакте<\/b>\n<b>Очень длинное объявление<\/b>/);
+  assert.match(text, /^<b>Объявление из ВКонтакте<\/b>\n<b>📌 Очень длинное объявление<\/b>/);
   assert.match(text, /&lt;&amp;&gt;&quot;/);
 });
 
