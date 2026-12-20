@@ -24,24 +24,24 @@ export function buildMaxPostText(listing) {
     listing.seller_username || listing.seller_first_name || listing.first_name || 'Продавец';
 
   function assemble(descriptionText) {
+    const sourceHtml = `<b>${escapeHtml(backendMessages.post.sourceLine)}</b>`;
     const titleHtml = `<b>${escapeHtml(title)}</b>`;
-    const sourceLine = escapeHtml(backendMessages.post.sourceLine);
     const parts = [];
     if (descriptionText) parts.push(escapeHtml(descriptionText));
+    const priceCategoryLine = `${backendMessages.post.priceLine(listing.price)} ${backendMessages.post.categoryLine(
+      listing.category_label || listing.category_code || '',
+      listing.subcategory_label || null
+    )}`;
     const meta = [
-      backendMessages.post.priceLine(listing.price),
-      backendMessages.post.categoryLine(
-        listing.category_label || listing.category_code || '',
-        listing.subcategory_label || null
-      ),
+      priceCategoryLine,
       backendMessages.post.phoneLine(listing.phone),
       backendMessages.post.sellerLine(sellerName),
       backendMessages.post.ageLine(listing.age_rating || '0+'),
     ].map((line) => escapeHtml(line));
     const linkLines = listing.vk_url
-      ? ['', escapeHtml(backendMessages.post.vkLinkLine(listing.vk_url))]
+      ? [escapeHtml(backendMessages.post.vkLinkLine(listing.vk_url))]
       : [];
-    return [titleHtml, sourceLine, '', ...parts, '', ...meta, ...linkLines].join('\n');
+    return [sourceHtml, titleHtml, ...parts, ...meta, ...linkLines].join('\n');
   }
 
   let text = assemble(description);
