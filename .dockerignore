@@ -11,8 +11,7 @@ coverage
 data
 backend/data
 backend/test
-frontend/*
-!frontend/package.json
+frontend/.vite
 docs
 infra/nginx
 infra/systemd
