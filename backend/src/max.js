@@ -75,30 +75,36 @@ export function buildMaxAttachments({
     .slice(0, MAX_IMAGES)
     .map((token) => ({ type: 'image', payload: { token } }));
 
-  const buttons = [];
+  const rows = [];
   if (listingUrl) {
-    buttons.push({
-      type: 'link',
-      text: backendMessages.buttons.openListing,
-      url: listingUrl,
-    });
+    rows.push([
+      {
+        type: 'link',
+        text: backendMessages.buttons.openListing,
+        url: listingUrl,
+      },
+    ]);
   }
   if (sellerUrl) {
-    buttons.push({
-      type: 'link',
-      text: backendMessages.buttons.sellerProfile,
-      url: sellerUrl,
-    });
+    rows.push([
+      {
+        type: 'link',
+        text: backendMessages.buttons.sellerProfile,
+        url: sellerUrl,
+      },
+    ]);
   }
   if (miniAppUrl) {
-    buttons.push({
-      type: 'link',
-      text: backendMessages.buttons.openApp,
-      url: miniAppUrl,
-    });
+    rows.push([
+      {
+        type: 'link',
+        text: backendMessages.buttons.openApp,
+        url: miniAppUrl,
+      },
+    ]);
   }
-  if (buttons.length) {
-    attachments.push({ type: 'inline_keyboard', payload: { buttons: [buttons] } });
+  if (rows.length) {
+    attachments.push({ type: 'inline_keyboard', payload: { buttons: rows } });
   }
   return attachments;
 }

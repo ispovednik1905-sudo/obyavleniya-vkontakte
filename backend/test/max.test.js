@@ -79,11 +79,11 @@ test('attachments use link buttons for VK listing, profile and mini app', () => 
   );
   const keyboard = attachments[2];
   assert.deepEqual(
-    keyboard.payload.buttons[0].map((button) => [button.type, button.text, button.url]),
+    keyboard.payload.buttons.map((row) => row.map((button) => [button.type, button.text, button.url])),
     [
-      ['link', 'Открыть объявление во ВКонтакте', 'https://vk.ru/wall-240920529_3'],
-      ['link', 'Профиль продавца во ВКонтакте', 'https://vk.com/id42'],
-      ['link', 'Подать объявление во ВКонтакте', 'https://vk.com/app123456'],
+      [['link', 'Открыть объявление во ВКонтакте', 'https://vk.ru/wall-240920529_3']],
+      [['link', 'Профиль продавца во ВКонтакте', 'https://vk.com/id42']],
+      [['link', 'Подать объявление во ВКонтакте', 'https://vk.com/app123456']],
     ]
   );
 });
