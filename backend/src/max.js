@@ -25,6 +25,7 @@ export function buildMaxPostText(listing) {
 
   function assemble(descriptionText) {
     const titleHtml = `<b>${escapeHtml(title)}</b>`;
+    const sourceLine = escapeHtml(backendMessages.post.sourceLine);
     const parts = [];
     if (descriptionText) parts.push(escapeHtml(descriptionText));
     const meta = [
@@ -37,7 +38,10 @@ export function buildMaxPostText(listing) {
       backendMessages.post.sellerLine(sellerName),
       backendMessages.post.ageLine(listing.age_rating || '0+'),
     ].map((line) => escapeHtml(line));
-    return [titleHtml, '', ...parts, '', ...meta].join('\n');
+    const linkLines = listing.vk_url
+      ? ['', escapeHtml(backendMessages.post.vkLinkLine(listing.vk_url))]
+      : [];
+    return [titleHtml, sourceLine, '', ...parts, '', ...meta, ...linkLines].join('\n');
   }
 
   let text = assemble(description);
@@ -60,13 +64,25 @@ export function buildMaxPostText(listing) {
   return text;
 }
 
-export function buildMaxAttachments({ imageTokens = [], miniAppUrl = '', sellerUrl = '' } = {}) {
+export function buildMaxAttachments({
+  imageTokens = [],
+  miniAppUrl = '',
+  sellerUrl = '',
+  listingUrl = '',
+} = {}) {
   const attachments = imageTokens
     .filter(Boolean)
     .slice(0, MAX_IMAGES)
     .map((token) => ({ type: 'image', payload: { token } }));
 
   const buttons = [];
+  if (listingUrl) {
+    buttons.push({
+      type: 'link',
+      text: backendMessages.buttons.openListing,
+      url: listingUrl,
+    });
+  }
   if (sellerUrl) {
     buttons.push({
       type: 'link',
@@ -316,6 +332,21 @@ export function miniAppProfileUrl(miniAppUrl, userId) {
   const cleanId = String(userId).replace(/[^\d]/g, '');
   if (!cleanId) return '';
   return `${String(miniAppUrl).replace(/#.*$/, '')}#user=${cleanId}`;
+}
+
+export function miniAppListingUrl(miniAppUrl, listingId) {
+  if (!miniAppUrl || !listingId) return '';
+  const cleanId = String(listingId).replace(/[^\d]/g, '');
+  if (!cleanId) return '';
+  return `${String(miniAppUrl).replace(/#.*$/, '')}#listing=${cleanId}`;
+}
+
+export function vkWallPostUrl(groupId, postId) {
+  if (!groupId || !postId) return '';
+  const cleanGroup = String(groupId).replace(/[^\d]/g, '');
+  const cleanPost = String(postId).replace(/[^\d]/g, '');
+  if (!cleanGroup || !cleanPost) return '';
+  return `https://vk.ru/wall-${cleanGroup}_${cleanPost}`;
 }
 
 export function randomGuid() {

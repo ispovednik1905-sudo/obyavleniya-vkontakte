@@ -2,7 +2,13 @@
 import path from 'node:path';
 import { loadListingMedia } from './listing-media.js';
 import { buildVkPostText, loadListingForPublish } from './publish.js';
-import { buildMaxAttachments, buildMaxPostText, miniAppProfileUrl } from './max.js';
+import {
+  buildMaxAttachments,
+  buildMaxPostText,
+  miniAppListingUrl,
+  miniAppProfileUrl,
+  vkWallPostUrl,
+} from './max.js';
 import { isRetryableVkError } from './vk.js';
 import { backendMessages } from './i18n/ru.js';
 
@@ -165,14 +171,19 @@ async function publishToMax(job, ctx) {
     );
   }
 
+  const listingUrl =
+    vkWallPostUrl(config.vkGroupId, listing.vk_post_id) ||
+    miniAppListingUrl(config.vkMiniAppUrl, listing.id);
   const text = buildMaxPostText({
     ...listing,
     category_label: listing.category_label || listing.category_code || '',
+    vk_url: listingUrl,
   });
   const attachments = buildMaxAttachments({
     imageTokens: tokens,
     miniAppUrl: config.vkMiniAppUrl,
     sellerUrl: miniAppProfileUrl(config.vkMiniAppUrl, listing.user_id),
+    listingUrl,
   });
   const published = await max.publish({
     chatId: config.maxPublishChatId,

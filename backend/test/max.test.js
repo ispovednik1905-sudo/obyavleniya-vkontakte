@@ -5,8 +5,10 @@ import {
   buildMaxAttachments,
   buildMaxPostText,
   escapeHtml,
+  miniAppListingUrl,
   miniAppProfileUrl,
   publishMaxMessage,
+  vkWallPostUrl,
 } from '../src/max.js';
 
 const noLimiter = async () => {};
@@ -32,11 +34,14 @@ test('builds an HTML post with a bold title and escaped user content', () => {
     phone: '+7 999 000-00-00',
     seller_username: 'seller',
     age_rating: '16+',
+    vk_url: 'https://vk.ru/wall-240920529_3',
   });
   assert.match(text, /^<b>Телефон &lt;iPhone&gt;<\/b>/);
+  assert.match(text, /Объявление из ВКонтакте/);
   assert.match(text, /Состояние &amp; хорошее/);
   assert.match(text, /1\s000/);
   assert.match(text, /Электроника \/ Телефоны/);
+  assert.match(text, /Открыть объявление во ВКонтакте: https:\/\/vk\.ru\/wall-240920529_3/);
   assert.ok(text.length <= MAX_TEXT_LIMIT);
 });
 
@@ -55,9 +60,10 @@ test('keeps the final HTML payload within 4000 characters even after escaping', 
   assert.match(text, /&lt;&amp;&gt;&quot;/);
 });
 
-test('attachments use link buttons for VK profile and mini app', () => {
+test('attachments use link buttons for VK listing, profile and mini app', () => {
   const attachments = buildMaxAttachments({
     imageTokens: ['token-1', 'token-2'],
+    listingUrl: 'https://vk.ru/wall-240920529_3',
     sellerUrl: 'https://vk.com/id42',
     miniAppUrl: 'https://vk.com/app123456',
   });
@@ -68,12 +74,23 @@ test('attachments use link buttons for VK profile and mini app', () => {
   );
   const keyboard = attachments[2];
   assert.deepEqual(
-    keyboard.payload.buttons[0].map((button) => [button.type, button.url]),
+    keyboard.payload.buttons[0].map((button) => [button.type, button.text, button.url]),
     [
-      ['link', 'https://vk.com/id42'],
-      ['link', 'https://vk.com/app123456'],
+      ['link', 'Открыть объявление во ВКонтакте', 'https://vk.ru/wall-240920529_3'],
+      ['link', 'Профиль продавца во ВКонтакте', 'https://vk.com/id42'],
+      ['link', 'Подать объявление во ВКонтакте', 'https://vk.com/app123456'],
     ]
   );
+});
+
+test('MINI app and VK wall URL helpers build deep links', () => {
+  assert.equal(
+    miniAppListingUrl('https://vk.ru/app54980185#user=1', '5'),
+    'https://vk.ru/app54980185#listing=5'
+  );
+  assert.equal(vkWallPostUrl('240920529', '3'), 'https://vk.ru/wall-240920529_3');
+  assert.equal(vkWallPostUrl('', '3'), '');
+  assert.equal(miniAppListingUrl('', '5'), '');
 });
 
 test('miniAppProfileUrl points the seller button to the VK mini app profile hash', () => {

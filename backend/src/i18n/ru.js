@@ -1,5 +1,7 @@
 export const backendMessages = {
   post: {
+    sourceLine: 'Объявление из ВКонтакте',
+    vkLinkLine: (url) => `Открыть объявление во ВКонтакте: ${url}`,
     priceFree: 'Цена: Бесплатно',
     priceLine: (price) =>
       price === null || price === undefined
@@ -12,8 +14,9 @@ export const backendMessages = {
     ageLine: (rating) => `Возрастная маркировка: ${rating}`,
   },
   buttons: {
-    sellerProfile: 'Профиль продавца',
-    openApp: 'Разместить объявление',
+    sellerProfile: 'Профиль продавца во ВКонтакте',
+    openListing: 'Открыть объявление во ВКонтакте',
+    openApp: 'Подать объявление во ВКонтакте',
   },
   alerts: {
     syncError: (message) => `Ошибка публикации: ${message}`,
