@@ -61,7 +61,7 @@ export async function hasRecentDuplicatePhone(db, phoneNormalized) {
     `SELECT 1 FROM listings
      WHERE phone_normalized = $1
        AND created_at > NOW() - INTERVAL '24 hours'
-       AND status NOT IN ('blocked', 'hidden', 'deleting')
+       AND status NOT IN ('blocked', 'hidden', 'deleting', 'failed')
      LIMIT 1`,
     [phoneNormalized]
   );
