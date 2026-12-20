@@ -146,10 +146,11 @@ export async function publishMaxMessage(
     }
 
     if (response.ok && result?.success !== false) {
+      const midRaw = result?.message?.body?.mid ?? result?.message?.mid ?? result?.mid;
       return {
         result,
         message: result?.message ?? null,
-        mid: result?.message?.mid ? String(result.message.mid) : result?.mid ? String(result.mid) : null,
+        mid: midRaw ? String(midRaw) : null,
       };
     }
 

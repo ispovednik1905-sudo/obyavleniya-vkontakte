@@ -112,6 +112,17 @@ test('publishMaxMessage sends chat_id in the body and uses HTML format', async (
   assert.equal(body.format, 'html');
 });
 
+test('publishMaxMessage reads message id from message.body.mid', async () => {
+  const fetchImpl = async () => jsonResponse({ message: { body: { mid: 'mid-body-1' } } });
+  const result = await publishMaxMessage(
+    { chatId: '123', text: 'hello' },
+    'token',
+    'https://platform.example/messages',
+    { fetchImpl, limiter: noLimiter }
+  );
+  assert.equal(result.mid, 'mid-body-1');
+});
+
 test('publishMaxMessage treats success:false as an error even with HTTP 200', async () => {
   const fetchImpl = async () =>
     jsonResponse({ success: false, code: 'message.invalid', message: 'Bad payload' });
