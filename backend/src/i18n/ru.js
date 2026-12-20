@@ -12,6 +12,16 @@ export const backendMessages = {
     phoneLine: (phone) => `Телефон: ${phone}`,
     sellerLine: (name) => `Продавец: ${name}`,
     ageLine: (rating) => `Возрастная маркировка: ${rating}`,
+    vkTitleLine: (title) => `📌 ${title}`,
+    vkPriceLine: (price) =>
+      price === null || price === undefined
+        ? '💰 Цена: Бесплатно'
+        : `💰 Цена: ${Number(price).toLocaleString('ru-RU')} ₽`,
+    vkCategoryLine: (label, subcategory) =>
+      `📂 Категория: ${label}${subcategory ? ` / ${subcategory}` : ''}`,
+    vkPhoneLine: (phone) => `📞 Телефон: ${phone}`,
+    vkSellerLine: (name) => `👤 Продавец: ${name}`,
+    vkAgeLine: (rating) => `🔹 Возрастная маркировка: ${rating}`,
   },
   buttons: {
     sellerProfile: 'Профиль продавца во ВКонтакте',

@@ -5,6 +5,7 @@ import {
   enqueuePublishTasks,
   evaluateCompletion,
 } from '../src/publish-queue.js';
+import { buildVkPostText } from '../src/publish.js';
 
 function fakeDb() {
   const calls = [];
@@ -71,6 +72,25 @@ test('delete tasks are created only for platforms that actually have posts', asy
     [['vk', 'hide']]
   );
   assert.equal(vkOnly.calls[0].params[3], 'preserve');
+});
+
+test('buildVkPostText highlights title and fields with emoji labels', () => {
+  const text = buildVkPostText({
+    title: 'Чау-чау',
+    description: 'Кабель с хорошей родословной',
+    price: 1000000,
+    category_label: 'Животные',
+    subcategory_label: 'Собаки',
+    phone: '89999999999',
+    seller_username: 'id573238112',
+    age_rating: '0+',
+  });
+  assert.match(text, /^📌 Чау-чау\n\nКабель с хорошей родословной\n\n/);
+  assert.match(text, /💰 Цена: 1\s000\s000 ₽/);
+  assert.match(text, /📂 Категория: Животные \/ Собаки/);
+  assert.match(text, /📞 Телефон: 89999999999/);
+  assert.match(text, /👤 Продавец: id573238112/);
+  assert.match(text, /🔹 Возрастная маркировка: 0\+/);
 });
 
 test('no delete tasks are created for a listing without publications', async () => {

@@ -18,19 +18,19 @@ export async function loadListingForPublish(pool, listingId) {
 export function buildVkPostText(listing) {
   const sellerName =
     listing.seller_username || listing.seller_first_name || listing.first_name || 'Продавец';
-  const lines = [String(listing.title || '').trim()];
+  const lines = [backendMessages.post.vkTitleLine(String(listing.title || '').trim())];
   const description = String(listing.description || '').trim();
   if (description) lines.push('', description);
   lines.push(
     '',
-    backendMessages.post.priceLine(listing.price),
-    backendMessages.post.categoryLine(
+    backendMessages.post.vkPriceLine(listing.price),
+    backendMessages.post.vkCategoryLine(
       listing.category_label || listing.category_code || '',
       listing.subcategory_label || null
     ),
-    backendMessages.post.phoneLine(listing.phone),
-    backendMessages.post.sellerLine(sellerName),
-    backendMessages.post.ageLine(listing.age_rating || '0+')
+    backendMessages.post.vkPhoneLine(listing.phone),
+    backendMessages.post.vkSellerLine(sellerName),
+    backendMessages.post.vkAgeLine(listing.age_rating || '0+')
   );
   return lines.join('\n');
 }
