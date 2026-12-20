@@ -8,6 +8,7 @@ import {
   miniAppListingUrl,
   miniAppProfileUrl,
   publishMaxMessage,
+  uploadImage,
   vkWallPostUrl,
 } from '../src/max.js';
 
@@ -194,6 +195,26 @@ test('publishMaxMessage retries attachment.not.ready responses', async () => {
   );
   assert.equal(result.mid, 'mid-2');
   assert.equal(attempts, 2);
+});
+
+test('uploadImage reads token from photos map in MAX upload response', async () => {
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url: String(url), options });
+    if (calls.length === 1) return jsonResponse({ url: 'https://upload.example/u1' });
+    return jsonResponse({ photos: { '0': { token: 'photo-token-1' } } });
+  };
+  const token = await uploadImage(
+    Buffer.from('image'),
+    'photo.jpg',
+    'image/jpeg',
+    'bot-token',
+    'https://platform.example/uploads?type=image',
+    { fetchImpl, limiter: noLimiter }
+  );
+  assert.equal(token, 'photo-token-1');
+  assert.equal(calls[0].options.headers.Authorization, 'bot-token');
+  assert.equal(calls[1].url, 'https://upload.example/u1');
 });
 
 test('rejects text above the MAX limit', async () => {
