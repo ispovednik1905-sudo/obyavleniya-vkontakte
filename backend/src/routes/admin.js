@@ -12,8 +12,9 @@ import {
 } from '../schemas.js';
 import {
   getAdminSettings,
-  maxCrosspostConfigured,
+  getEffectiveMaxSettings,
   SETTING_KEYS,
+  writeSecretSetting,
   writeSetting,
 } from '../settings.js';
 
@@ -102,14 +103,39 @@ export function registerAdminRoutes(app, ctx) {
     async (request) => {
       const authInfo = await admin(request);
       const body = request.body;
+      const audit = {};
+      if (body.maxBotToken !== undefined) {
+        const token = String(body.maxBotToken).trim();
+        if (token.length >= 10) {
+          await writeSecretSetting(pool, SETTING_KEYS.maxBotToken, token, ctx.config);
+          audit.maxBotToken = 'updated';
+        }
+      }
+      if (body.maxPublishChatId !== undefined) {
+        const chatId = String(body.maxPublishChatId).trim();
+        if (chatId) {
+          if (!/^-?\d{1,30}$/.test(chatId)) {
+            throw appErrors.validationField(
+              'max_chat',
+              'MAX chat ID must be a numeric value'
+            );
+          }
+          await writeSetting(pool, SETTING_KEYS.maxPublishChatId, chatId);
+          audit.maxPublishChatId = chatId;
+        }
+      }
       if (body.maxCrosspostEnabled !== undefined) {
-        if (body.maxCrosspostEnabled && !maxCrosspostConfigured(ctx.config)) {
-          throw appErrors.validationField(
-            'max_crosspost',
-            'MAX_BOT_TOKEN and MAX_PUBLISH_CHAT_ID are required to enable MAX crosspost'
-          );
+        if (body.maxCrosspostEnabled) {
+          const effective = await getEffectiveMaxSettings(pool, ctx.config);
+          if (!effective.configured) {
+            throw appErrors.validationField(
+              'max_crosspost',
+              'MAX bot token and chat ID are required to enable MAX crosspost'
+            );
+          }
         }
         await writeSetting(pool, SETTING_KEYS.maxCrosspostEnabled, body.maxCrosspostEnabled);
+        audit.maxCrosspostEnabled = body.maxCrosspostEnabled;
       }
       if (body.autoModerationEnabled !== undefined) {
         await writeSetting(
@@ -117,8 +143,9 @@ export function registerAdminRoutes(app, ctx) {
           SETTING_KEYS.autoModerationEnabled,
           body.autoModerationEnabled
         );
+        audit.autoModerationEnabled = body.autoModerationEnabled;
       }
-      await logAction(authInfo, 'settings.updated', 'settings', 'app', body);
+      await logAction(authInfo, 'settings.updated', 'settings', 'app', audit);
       return getAdminSettings(pool, ctx.config);
     }
   );

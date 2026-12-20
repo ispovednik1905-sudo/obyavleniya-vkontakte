@@ -15,14 +15,25 @@ const vk = createVkClient({
   apiVersion: config.vkApiVersion,
   onCall: (method) => recordVkApiCall(pool, config, method),
 });
+const runtimeState = { ...config };
 const max = createMaxClient({
   botToken: config.maxBotToken,
   messagesUrl: config.maxMessagesUrl,
   uploadUrl: config.maxUploadUrl,
+  getConfig: () => runtimeState,
 });
 const storage = createMediaStorage({ config });
 
 const ctx = { pool, config, vk, max, storage };
+
+async function refreshRuntimeConfig() {
+  const next = await withRuntimeConfig(pool, config);
+  ctx.config = next;
+  runtimeState.maxCrosspostEnabled = next.maxCrosspostEnabled;
+  runtimeState.maxBotToken = next.maxBotToken;
+  runtimeState.maxPublishChatId = next.maxPublishChatId;
+  return next;
+}
 
 let stopping = false;
 let currentWork = Promise.resolve();
@@ -46,7 +57,7 @@ const timers = [
   setInterval(
     () =>
       runTask('queue', 'Publish queue', async () => {
-        ctx.config = await withRuntimeConfig(pool, config);
+        await refreshRuntimeConfig();
         await processPublishQueue(ctx);
       }),
     config.queue.pollIntervalMs
@@ -54,7 +65,7 @@ const timers = [
   setInterval(
     () =>
       runTask('cleanup', 'Publish queue cleanup', async () => {
-        ctx.config = await withRuntimeConfig(pool, config);
+        await refreshRuntimeConfig();
         const result = await cleanupPublishQueue(ctx);
         if (result.recovered || result.retried || result.reconciled) {
           console.log('Publish queue cleanup:', result);
@@ -106,6 +117,6 @@ console.log(
   `Publish worker started (maxCrosspost=${config.maxCrosspostEnabled}, poll=${config.queue.pollIntervalMs}ms)`
 );
 runTask('queue', 'Publish queue', async () => {
-  ctx.config = await withRuntimeConfig(pool, config);
+  await refreshRuntimeConfig();
   await processPublishQueue(ctx);
 });

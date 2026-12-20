@@ -29,6 +29,9 @@ export default function AdminPage() {
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [settings, setSettings] = useState<AdminSettings | null>(null);
+  const [maxTokenInput, setMaxTokenInput] = useState('');
+  const [maxChatIdInput, setMaxChatIdInput] = useState('');
+  const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [rules, setRules] = useState<ModerationRule[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -69,6 +72,7 @@ export default function AdminPage() {
         ]);
         setStats(statsData);
         setSettings(settingsData);
+        setMaxChatIdInput(settingsData.maxCrosspost.chatId || '');
       } else if (tab === 'categories') {
         const data = await adminRequest<{ categories: AdminCategory[] }>(token || null, '/admin/categories');
         setCategories(data.categories);
@@ -105,7 +109,7 @@ export default function AdminPage() {
     setMe(null);
   }
 
-  async function act(path: string, method = 'POST', body?: unknown) {
+  async function act(path: string, method = 'POST', body?: unknown): Promise<boolean> {
     setError(null);
     try {
       await adminRequest(token || null, path, {
@@ -113,8 +117,27 @@ export default function AdminPage() {
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       await loadTab();
+      return true;
     } catch (cause) {
       setError(localizeError(cause));
+      return false;
+    }
+  }
+
+  async function saveMaxSettings(event: FormEvent) {
+    event.preventDefault();
+    setSettingsNotice(null);
+    const payload: Record<string, unknown> = {};
+    if (maxTokenInput.trim()) payload.maxBotToken = maxTokenInput.trim();
+    if (maxChatIdInput.trim()) payload.maxPublishChatId = maxChatIdInput.trim();
+    if (!Object.keys(payload).length) {
+      setError(t('admin.settings.maxEmpty'));
+      return;
+    }
+    const ok = await act('/admin/settings', 'PATCH', payload);
+    if (ok) {
+      setMaxTokenInput('');
+      setSettingsNotice(t('admin.settings.maxSaved'));
     }
   }
 
@@ -248,6 +271,29 @@ export default function AdminPage() {
               {!settings.maxCrosspost.configured ? (
                 <p className="muted">{t('admin.settings.maxNotConfigured')}</p>
               ) : null}
+              <p className="muted">{t('admin.settings.maxHelp')}</p>
+              <form className="sync-form" onSubmit={(event) => void saveMaxSettings(event)}>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={maxTokenInput}
+                  onChange={(event) => setMaxTokenInput(event.target.value)}
+                  placeholder={
+                    settings.maxCrosspost.tokenConfigured
+                      ? t('admin.settings.maxTokenStoredPlaceholder')
+                      : t('admin.settings.maxTokenPlaceholder')
+                  }
+                  aria-label={t('admin.settings.maxTokenLabel')}
+                />
+                <input
+                  value={maxChatIdInput}
+                  onChange={(event) => setMaxChatIdInput(event.target.value)}
+                  placeholder={t('admin.settings.maxChatIdPlaceholder')}
+                  aria-label={t('admin.settings.maxChatIdLabel')}
+                />
+                <button type="submit">{t('admin.settings.maxSave')}</button>
+              </form>
+              {settingsNotice ? <p className="success">{settingsNotice}</p> : null}
               <label className="check">
                 <input
                   type="checkbox"

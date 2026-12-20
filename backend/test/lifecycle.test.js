@@ -308,6 +308,57 @@ test(
       assert.equal(enableMax.statusCode, 400);
       assert.equal(enableMax.json().code, 'validation.max_crosspost');
 
+      const invalidChat = await app.inject({
+        method: 'PATCH',
+        url: '/api/admin/settings',
+        headers: auth,
+        payload: { maxPublishChatId: 'not-a-number' },
+      });
+      assert.equal(invalidChat.statusCode, 400);
+      assert.equal(invalidChat.json().code, 'validation.max_chat');
+
+      const saveMax = await app.inject({
+        method: 'PATCH',
+        url: '/api/admin/settings',
+        headers: auth,
+        payload: {
+          maxBotToken: 'test-max-bot-token-123',
+          maxPublishChatId: '-1001234567890',
+        },
+      });
+      assert.equal(saveMax.statusCode, 200);
+      assert.equal(saveMax.json().maxCrosspost.configured, true);
+      assert.equal(saveMax.json().maxCrosspost.enabled, true);
+      assert.equal(saveMax.json().maxCrosspost.tokenConfigured, true);
+      assert.equal(saveMax.json().maxCrosspost.chatId, '-1001234567890');
+      assert.equal('maxBotToken' in saveMax.json().maxCrosspost, false);
+      const storedToken = await pool.query(
+        "SELECT value FROM app_settings WHERE key = 'max_bot_token'"
+      );
+      assert.ok(storedToken.rows.length);
+      assert.equal(storedToken.rows[0].value.includes('test-max-bot-token-123'), false);
+      const audit = await pool.query(
+        "SELECT payload FROM admin_actions WHERE action = 'settings.updated' ORDER BY id DESC LIMIT 1"
+      );
+      assert.equal(JSON.stringify(audit.rows[0].payload).includes('test-max-bot-token-123'), false);
+
+      const disableMax = await app.inject({
+        method: 'PATCH',
+        url: '/api/admin/settings',
+        headers: auth,
+        payload: { maxCrosspostEnabled: false },
+      });
+      assert.equal(disableMax.statusCode, 200);
+      assert.equal(disableMax.json().maxCrosspost.enabled, false);
+      const enableMaxAgain = await app.inject({
+        method: 'PATCH',
+        url: '/api/admin/settings',
+        headers: auth,
+        payload: { maxCrosspostEnabled: true },
+      });
+      assert.equal(enableMaxAgain.statusCode, 200);
+      assert.equal(enableMaxAgain.json().maxCrosspost.enabled, true);
+
       const disableAuto = await app.inject({
         method: 'PATCH',
         url: '/api/admin/settings',
@@ -364,6 +415,7 @@ test(
         automatic.json().id,
       ]);
       assert.equal(published.rows[0].status, 'published');
+      await pool.query('DELETE FROM app_settings');
     });
 
     await t.test('reconciliation creates missing publish, hide and delete tasks', async () => {

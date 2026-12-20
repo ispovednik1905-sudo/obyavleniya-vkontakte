@@ -256,30 +256,47 @@ export function createMaxClient({
   uploadUrl,
   fetchImpl = fetch,
   limiter = waitForMaxRateLimit,
+  getConfig = null,
 } = {}) {
+  function currentConfig() {
+    const override = typeof getConfig === 'function' ? getConfig() || {} : {};
+    return {
+      botToken: override.botToken ?? botToken,
+      messagesUrl: override.messagesUrl || messagesUrl,
+      uploadUrl: override.uploadUrl || uploadUrl,
+      chatId: override.chatId,
+    };
+  }
   return {
-    enabled: Boolean(botToken && messagesUrl),
+    get enabled() {
+      const current = currentConfig();
+      return Boolean(current.botToken && current.messagesUrl);
+    },
     async publish({ chatId, text, attachments, format = 'html' }) {
+      const current = currentConfig();
       return publishMaxMessage(
-        { chatId, text, attachments, format },
-        botToken,
-        messagesUrl,
+        { chatId: chatId || current.chatId, text, attachments, format },
+        current.botToken,
+        current.messagesUrl,
         { fetchImpl, limiter }
       );
     },
     async edit({ messageId, text, attachments, format = 'html', chatId }) {
+      const current = currentConfig();
       return editMaxMessage(
         { messageId, text, attachments, format, chatId },
-        botToken,
-        messagesUrl,
+        current.botToken,
+        current.messagesUrl,
         { fetchImpl, limiter }
       );
     },
     async delete(messageId) {
-      return deleteMaxMessage(messageId, botToken, messagesUrl, { fetchImpl });
+      const current = currentConfig();
+      return deleteMaxMessage(messageId, current.botToken, current.messagesUrl, { fetchImpl });
     },
     async upload(buffer, filename, mimeType) {
-      return uploadImage(buffer, filename, mimeType, botToken, uploadUrl, {
+      const current = currentConfig();
+      return uploadImage(buffer, filename, mimeType, current.botToken, current.uploadUrl, {
         fetchImpl,
         limiter,
       });

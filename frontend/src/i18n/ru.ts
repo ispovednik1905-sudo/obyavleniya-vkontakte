@@ -142,7 +142,17 @@ export const ru: Record<string, string> = {
   'admin.settings.title': 'Настройки',
   'admin.settings.maxConfigured': 'MAX-кросспост настроен',
   'admin.settings.maxNotConfigured':
-    'MAX-кросспост не настроен: добавьте MAX_BOT_TOKEN и MAX_PUBLISH_CHAT_ID в .env на сервере и перезапустите api/worker.',
+    'MAX-кросспост не настроен: заполните токен и ID чата ниже (или задайте MAX_BOT_TOKEN и MAX_PUBLISH_CHAT_ID в .env на сервере).',
+  'admin.settings.maxHelp':
+    'Где взять: business.max.ru → Чат-боты → бот → ⋮ → Настройки (токен бота). ID чата/канала — число, например -1001234567890. После сохранения включите переключатель «Включить MAX-кросспост».',
+  'admin.settings.maxTokenLabel': 'Токен бота MAX',
+  'admin.settings.maxTokenPlaceholder': 'Вставьте токен бота MAX',
+  'admin.settings.maxTokenStoredPlaceholder': 'Токен сохранён (оставьте пустым, чтобы не менять)',
+  'admin.settings.maxChatIdLabel': 'ID чата/канала MAX',
+  'admin.settings.maxChatIdPlaceholder': 'Например: -1001234567890',
+  'admin.settings.maxSave': 'Сохранить настройки MAX',
+  'admin.settings.maxSaved': 'Настройки MAX сохранены',
+  'admin.settings.maxEmpty': 'Укажите токен бота или ID чата MAX',
   'admin.settings.maxToggle': 'Включить MAX-кросспост',
   'admin.settings.autoModerationToggle': 'Автоматическая модерация новых объявлений',
   'admin.help.title': 'Инструкция по работе с админкой',

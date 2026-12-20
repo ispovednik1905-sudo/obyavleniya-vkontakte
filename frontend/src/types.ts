@@ -110,6 +110,8 @@ export type AdminSettings = {
   maxCrosspost: {
     configured: boolean;
     enabled: boolean;
+    tokenConfigured: boolean;
+    chatId: string;
     envEnabled: boolean;
   };
   autoModeration: {

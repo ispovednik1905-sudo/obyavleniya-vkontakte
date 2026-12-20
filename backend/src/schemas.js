@@ -205,6 +205,8 @@ export const adminSettingsPatchSchema = {
   properties: {
     maxCrosspostEnabled: { type: 'boolean' },
     autoModerationEnabled: { type: 'boolean' },
+    maxBotToken: { type: 'string', maxLength: 2000 },
+    maxPublishChatId: { type: 'string', maxLength: 128 },
   },
 };
 
