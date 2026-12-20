@@ -214,9 +214,9 @@ export async function uploadImage(buffer, filename, mimeType, token, uploadUrl, 
     throw error;
   }
   const result = await uploaded.json();
-  const token = extractUploadToken(result);
-  if (!token) throw new Error('MAX image upload returned no token');
-  return token;
+  const uploadToken = extractUploadToken(result);
+  if (!uploadToken) throw new Error('MAX image upload returned no token');
+  return uploadToken;
 }
 
 function extractUploadToken(result) {
