@@ -126,11 +126,13 @@ export async function publishMaxMessage(
   } = options;
   assertMaxText(text);
 
-  const body = JSON.stringify({ chat_id: String(chatId), text, attachments, format });
+  const body = JSON.stringify({ text, attachments, format });
+  const targetUrl = new URL(messagesUrl);
+  targetUrl.searchParams.set('chat_id', String(chatId));
   await limiter(chatId);
 
   for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
-    const response = await fetchImpl(messagesUrl, {
+    const response = await fetchImpl(targetUrl, {
       method: 'POST',
       headers: { ...authHeader(token), 'Content-Type': 'application/json' },
       body,

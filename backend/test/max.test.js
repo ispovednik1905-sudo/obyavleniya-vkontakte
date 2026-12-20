@@ -104,9 +104,11 @@ test('publishMaxMessage sends chat_id in the body and uses HTML format', async (
   );
 
   assert.equal(result.mid, 'mid-1');
-  assert.equal(calls[0].url, 'https://platform.example/messages');
+  const requestUrl = new URL(calls[0].url);
+  assert.equal(requestUrl.origin + requestUrl.pathname, 'https://platform.example/messages');
+  assert.equal(requestUrl.searchParams.get('chat_id'), '123');
   const body = JSON.parse(calls[0].options.body);
-  assert.equal(body.chat_id, '123');
+  assert.equal('chat_id' in body, false);
   assert.equal(body.format, 'html');
 });
 
