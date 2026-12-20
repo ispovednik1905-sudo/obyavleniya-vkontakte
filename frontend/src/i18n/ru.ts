@@ -144,7 +144,7 @@ export const ru: Record<string, string> = {
   'admin.settings.maxNotConfigured':
     'MAX-кросспост не настроен: заполните токен и ID чата ниже (или задайте MAX_BOT_TOKEN и MAX_PUBLISH_CHAT_ID в .env на сервере).',
   'admin.settings.maxHelp':
-    'Где взять: business.max.ru → Чат-боты → бот → ⋮ → Настройки (токен бота). ID чата/канала — число, например -1001234567890. После сохранения включите переключатель «Включить MAX-кросспост».',
+    'Где взять токен: business.max.ru → Чат-боты → бот → ⋮ → Настройки. ID чата/канала — только число, например -1001234567890; ссылка https://max.ru/... не подходит. Добавьте бота админом в канал и запросите chat_id из обновлений бота. После сохранения включите переключатель «Включить MAX-кросспост».',
   'admin.settings.maxTokenLabel': 'Токен бота MAX',
   'admin.settings.maxTokenPlaceholder': 'Вставьте токен бота MAX',
   'admin.settings.maxTokenStoredPlaceholder': 'Токен сохранён (оставьте пустым, чтобы не менять)',
@@ -258,6 +258,10 @@ export const ru: Record<string, string> = {
   'errors.validation.file': 'Выберите файл изображения.',
   'errors.validation.duplicate': 'Такая запись уже существует.',
   'errors.validation.hashtag': 'Некорректный хэштег.',
+  'errors.validation.max_chat':
+    'ID чата/канала MAX должен быть числом (например -1001234567890). Ссылку вида https://max.ru/... вставлять нельзя.',
+  'errors.validation.max_crosspost':
+    'Сначала укажите токен бота MAX и числовой ID чата/канала MAX.',
   'errors.quota.exceeded': 'Превышен лимит. Попробуйте позже.',
   'errors.media.type': 'Поддерживаются JPEG, PNG, WebP и GIF.',
   'errors.media.size': 'Файл больше 10 МБ.',
