@@ -15,7 +15,11 @@ const vk = createVkClient({
   apiVersion: config.vkApiVersion,
   onCall: (method) => recordVkApiCall(pool, config, method),
 });
-const runtimeState = { ...config };
+const runtimeState = {
+  ...config,
+  botToken: config.maxBotToken,
+  chatId: config.maxPublishChatId,
+};
 const max = createMaxClient({
   botToken: config.maxBotToken,
   messagesUrl: config.maxMessagesUrl,
@@ -32,6 +36,8 @@ async function refreshRuntimeConfig() {
   runtimeState.maxCrosspostEnabled = next.maxCrosspostEnabled;
   runtimeState.maxBotToken = next.maxBotToken;
   runtimeState.maxPublishChatId = next.maxPublishChatId;
+  runtimeState.botToken = next.maxBotToken;
+  runtimeState.chatId = next.maxPublishChatId;
   return next;
 }
 

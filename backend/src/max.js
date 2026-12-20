@@ -261,10 +261,10 @@ export function createMaxClient({
   function currentConfig() {
     const override = typeof getConfig === 'function' ? getConfig() || {} : {};
     return {
-      botToken: override.botToken ?? botToken,
+      botToken: override.botToken ?? override.maxBotToken ?? botToken,
       messagesUrl: override.messagesUrl || messagesUrl,
       uploadUrl: override.uploadUrl || uploadUrl,
-      chatId: override.chatId,
+      chatId: override.chatId ?? override.maxPublishChatId,
     };
   }
   return {
