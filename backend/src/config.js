@@ -125,6 +125,7 @@ export function loadConfig(env = process.env) {
     maxUploadUrl: optional(env, 'MAX_UPLOAD_URL', 'https://platform-api2.max.ru/uploads?type=image'),
     maxApiAuthScheme: optional(env, 'MAX_API_AUTH_SCHEME'),
     maxCrosspostEnabled: Boolean(maxBotToken && maxPublishChatId),
+    autoModerationEnabled: parseBool(env.AUTO_MODERATION_ENABLED, true),
 
     adminToken,
     corsOrigins,

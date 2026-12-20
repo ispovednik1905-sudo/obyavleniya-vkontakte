@@ -63,6 +63,7 @@ test('development config gets sane defaults', () => {
   assert.equal(config.vkApiUrl, 'https://api.vk.ru/method');
   assert.equal(config.vkApiMonthlyLimit, 10000);
   assert.equal(config.vkGetByIdToken, '');
+  assert.equal(config.autoModerationEnabled, true);
   assert.equal('maxAlertChatId' in config, false);
 });
 

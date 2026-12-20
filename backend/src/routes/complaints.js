@@ -1,8 +1,9 @@
 import { appErrors } from '../errors.js';
+import { backendMessages } from '../i18n/ru.js';
 import { complaintBodySchema } from '../schemas.js';
 
 export function registerComplaintRoutes(app, ctx) {
-  const { pool, config, auth } = ctx;
+  const { pool, config, auth, vk } = ctx;
 
   async function requireVkUser(request) {
     const info = await auth.requireUser(request);
@@ -31,11 +32,12 @@ export function registerComplaintRoutes(app, ctx) {
       const { listingId, reason } = request.body;
 
       const listingResult = await pool.query(
-        `SELECT id FROM listings
+        `SELECT id, title FROM listings
          WHERE id = $1 AND status = 'published' AND moderation_status = 'approved'`,
         [listingId]
       );
       if (!listingResult.rows.length) throw appErrors.complaintNotFound();
+      const listing = listingResult.rows[0];
 
       const inserted = await pool.query(
         `INSERT INTO complaints (listing_id, reporter_platform, reporter_id, reason)
@@ -50,7 +52,8 @@ export function registerComplaintRoutes(app, ctx) {
         [listingId]
       );
       const count = countResult.rows[0]?.count || 0;
-      if (count >= config.complaintReviewThreshold) {
+      const thresholdReached = count >= config.complaintReviewThreshold;
+      if (thresholdReached) {
         await pool.query(
           `UPDATE listings
            SET moderation_status = CASE WHEN moderation_status = 'approved' THEN 'pending' ELSE moderation_status END,
@@ -58,6 +61,36 @@ export function registerComplaintRoutes(app, ctx) {
            WHERE id = $1`,
           [listingId]
         );
+      }
+
+      if (inserted.rows.length && vk && typeof vk.messagesSend === 'function' && config.vkAccessToken) {
+        try {
+          const admins = await pool.query(
+            "SELECT max_user_id FROM admin_users WHERE role = 'admin' ORDER BY created_at"
+          );
+          const reporterName = [vkUser.first_name, vkUser.last_name].filter(Boolean).join(' ').trim();
+          const message = backendMessages.adminNotifications.complaint({
+            listingId: listing.id,
+            title: listing.title,
+            reporterId: vkUser.id,
+            reporterName: reporterName || vkUser.username || '',
+            reason,
+            count,
+            thresholdReached,
+          });
+          for (const admin of admins.rows) {
+            try {
+              await vk.messagesSend({ userId: admin.max_user_id, message }, config.vkAccessToken);
+            } catch (error) {
+              request.log?.warn?.(
+                { err: error, adminId: admin.max_user_id },
+                'complaint admin notification failed'
+              );
+            }
+          }
+        } catch (error) {
+          request.log?.warn?.({ err: error }, 'complaint admin notification failed');
+        }
       }
 
       return reply.code(inserted.rows.length ? 201 : 200).send({

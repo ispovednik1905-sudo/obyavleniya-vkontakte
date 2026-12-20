@@ -48,6 +48,20 @@ test('wallPost publishes from the community with attachments and guid', async ()
   assert.equal(calls[0].headers.Authorization, 'Bearer token');
 });
 
+test('messagesSend sends peer_id, random_id and Bearer token', async () => {
+  const calls = [];
+  const vk = clientWith(async (url, options) => {
+    calls.push({ url: String(url), body: options.body, headers: options.headers });
+    return json({ response: 1 });
+  });
+  await vk.messagesSend({ userId: '42', message: 'hello', randomId: 777 }, 'token');
+  assert.equal(calls[0].url.endsWith('/messages.send'), true);
+  assert.equal(calls[0].body.get('peer_id'), '42');
+  assert.equal(calls[0].body.get('message'), 'hello');
+  assert.equal(calls[0].body.get('random_id'), '777');
+  assert.equal(calls[0].headers.Authorization, 'Bearer token');
+});
+
 test('VK client calls api.vk.ru by default and counts API calls', async () => {
   const urls = [];
   const counted = [];

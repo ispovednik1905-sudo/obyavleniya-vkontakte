@@ -100,8 +100,21 @@ export type AdminStats = {
   complaints: number;
   queue: QueueStats;
   maxCrosspostEnabled: boolean;
+  maxCrosspostConfigured?: boolean;
+  autoModerationEnabled?: boolean;
   vkApiCallsMonth?: number;
   vkApiMonthlyLimit?: number;
+};
+
+export type AdminSettings = {
+  maxCrosspost: {
+    configured: boolean;
+    enabled: boolean;
+    envEnabled: boolean;
+  };
+  autoModeration: {
+    enabled: boolean;
+  };
 };
 
 export type Complaint = {

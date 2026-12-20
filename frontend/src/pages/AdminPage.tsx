@@ -5,6 +5,7 @@ import type {
   AdminAction,
   AdminCategory,
   AdminMe,
+  AdminSettings,
   AdminStats,
   AdminUser,
   Complaint,
@@ -27,6 +28,7 @@ export default function AdminPage() {
   const [queue, setQueue] = useState<ListingDetail[]>([]);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [settings, setSettings] = useState<AdminSettings | null>(null);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [rules, setRules] = useState<ModerationRule[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -61,7 +63,12 @@ export default function AdminPage() {
         const data = await adminRequest<{ complaints: Complaint[] }>(token || null, '/admin/complaints');
         setComplaints(data.complaints);
       } else if (tab === 'stats') {
-        setStats(await adminRequest<AdminStats>(token || null, '/admin/stats'));
+        const [statsData, settingsData] = await Promise.all([
+          adminRequest<AdminStats>(token || null, '/admin/stats'),
+          adminRequest<AdminSettings>(token || null, '/admin/settings'),
+        ]);
+        setStats(statsData);
+        setSettings(settingsData);
       } else if (tab === 'categories') {
         const data = await adminRequest<{ categories: AdminCategory[] }>(token || null, '/admin/categories');
         setCategories(data.categories);
@@ -185,6 +192,33 @@ export default function AdminPage() {
         ))}
       </div>
 
+      <details className="admin-help" open>
+        <summary>{t('admin.help.title')}</summary>
+        <ul>
+          <li>
+            <strong>{t('admin.tabs.stats')}:</strong> {t('admin.help.stats')}
+          </li>
+          <li>
+            <strong>{t('admin.tabs.moderation')}:</strong> {t('admin.help.moderation')}
+          </li>
+          <li>
+            <strong>{t('admin.tabs.complaints')}:</strong> {t('admin.help.complaints')}
+          </li>
+          <li>
+            <strong>{t('admin.tabs.categories')}:</strong> {t('admin.help.categories')}
+          </li>
+          <li>
+            <strong>{t('admin.tabs.rules')}:</strong> {t('admin.help.rules')}
+          </li>
+          <li>
+            <strong>{t('admin.tabs.users')}:</strong> {t('admin.help.users')}
+          </li>
+          <li>
+            <strong>{t('admin.tabs.actions')}:</strong> {t('admin.help.actions')}
+          </li>
+        </ul>
+      </details>
+
       {error ? <p className="error">{error}</p> : null}
 
       {tab === 'stats' && stats ? (
@@ -204,6 +238,43 @@ export default function AdminPage() {
               </p>
             ) : null}
           </div>
+          {settings ? (
+            <div className="sync-rule">
+              <h3>{t('admin.settings.title')}</h3>
+              <p className="muted">
+                {t('admin.settings.maxConfigured')}:{' '}
+                {settings.maxCrosspost.configured ? t('common.yes') : t('common.no')}
+              </p>
+              {!settings.maxCrosspost.configured ? (
+                <p className="muted">{t('admin.settings.maxNotConfigured')}</p>
+              ) : null}
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={settings.maxCrosspost.enabled}
+                  disabled={!settings.maxCrosspost.configured}
+                  onChange={(event) => {
+                    void act('/admin/settings', 'PATCH', {
+                      maxCrosspostEnabled: event.target.checked,
+                    });
+                  }}
+                />
+                <span>{t('admin.settings.maxToggle')}</span>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={settings.autoModeration.enabled}
+                  onChange={(event) => {
+                    void act('/admin/settings', 'PATCH', {
+                      autoModerationEnabled: event.target.checked,
+                    });
+                  }}
+                />
+                <span>{t('admin.settings.autoModerationToggle')}</span>
+              </label>
+            </div>
+          ) : null}
         </div>
       ) : null}
 

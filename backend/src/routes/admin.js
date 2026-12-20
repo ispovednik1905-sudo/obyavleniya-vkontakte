@@ -3,12 +3,19 @@ import { invalidateCategoriesCache } from './public.js';
 import { queueStats } from '../publish-queue.js';
 import { getVkApiUsageMonth } from '../vk-usage.js';
 import {
+  adminSettingsPatchSchema,
   adminUserBodySchema,
   categoryBodySchema,
   categoryPatchSchema,
   moderationRuleBodySchema,
   moderationRulePatchSchema,
 } from '../schemas.js';
+import {
+  getAdminSettings,
+  maxCrosspostConfigured,
+  SETTING_KEYS,
+  writeSetting,
+} from '../settings.js';
 
 function categoryResponse(row) {
   return {
@@ -61,13 +68,14 @@ export function registerAdminRoutes(app, ctx) {
 
   app.get('/api/admin/stats', async (request) => {
     await admin(request);
-    const [listings, complaints, queue, vkApiCallsMonth] = await Promise.all([
+    const [listings, complaints, queue, vkApiCallsMonth, settings] = await Promise.all([
       pool.query(
         `SELECT status, COUNT(*)::int AS count FROM listings GROUP BY status`
       ),
       pool.query('SELECT COUNT(*)::int AS count FROM complaints'),
       queueStats(pool),
       getVkApiUsageMonth(pool),
+      getAdminSettings(pool, ctx.config),
     ]);
     const byStatus = {};
     for (const row of listings.rows) byStatus[row.status] = row.count;
@@ -77,9 +85,43 @@ export function registerAdminRoutes(app, ctx) {
       queue,
       vkApiCallsMonth,
       vkApiMonthlyLimit: ctx.config.vkApiMonthlyLimit,
-      maxCrosspostEnabled: ctx.config.maxCrosspostEnabled,
+      maxCrosspostEnabled: settings.maxCrosspost.enabled,
+      maxCrosspostConfigured: settings.maxCrosspost.configured,
+      autoModerationEnabled: settings.autoModeration.enabled,
     };
   });
+
+  app.get('/api/admin/settings', async (request) => {
+    await admin(request);
+    return getAdminSettings(pool, ctx.config);
+  });
+
+  app.patch(
+    '/api/admin/settings',
+    { schema: { body: adminSettingsPatchSchema } },
+    async (request) => {
+      const authInfo = await admin(request);
+      const body = request.body;
+      if (body.maxCrosspostEnabled !== undefined) {
+        if (body.maxCrosspostEnabled && !maxCrosspostConfigured(ctx.config)) {
+          throw appErrors.validationField(
+            'max_crosspost',
+            'MAX_BOT_TOKEN and MAX_PUBLISH_CHAT_ID are required to enable MAX crosspost'
+          );
+        }
+        await writeSetting(pool, SETTING_KEYS.maxCrosspostEnabled, body.maxCrosspostEnabled);
+      }
+      if (body.autoModerationEnabled !== undefined) {
+        await writeSetting(
+          pool,
+          SETTING_KEYS.autoModerationEnabled,
+          body.autoModerationEnabled
+        );
+      }
+      await logAction(authInfo, 'settings.updated', 'settings', 'app', body);
+      return getAdminSettings(pool, ctx.config);
+    }
+  );
 
   app.get('/api/admin/actions', async (request) => {
     await admin(request);

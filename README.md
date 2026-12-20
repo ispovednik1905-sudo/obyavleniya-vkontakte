@@ -27,7 +27,8 @@ backend/   Fastify + PostgreSQL
   src/maintenance.js   очистка orphan-медиа и retention служебных таблиц
   src/media-url.js     HMAC-подпись URL непубличных фото
   src/worker.js        воркер очереди, очистки медиа и retention
-  migrations/          нумерованные SQL-миграции (001–013)
+  src/settings.js      runtime-настройки админки (MAX-кросспост, автомодерация)
+  migrations/          нумерованные SQL-миграции (001–014)
 ```
 
 `publish_queue` — источник истины для жизненного цикла публикаций. BullMQ/Redis не требуется.
@@ -134,7 +135,8 @@ npm run dev
 ## Жизненный цикл объявления
 
 - **Публикация**: задачи `publish` создаются атомарно в транзакции создания одобренного объявления (для VK и, если включён MAX, для MAX). После одобрения модератором задачи ставятся в той же транзакции, что и смена статуса.
-- **Видимость модерации**: публично видны только объявления `status='published' AND moderation_status='approved'`. При достижении порога жалоб (`COMPLAINT_REVIEW_THRESHOLD`) объявление переводится в `moderation_status='pending'` и сразу исчезает из поиска до одобрения модератором.
+- **Видимость модерации**: публично видны только объявления `status='published' AND moderation_status='approved'`. По умолчанию включена **автоматическая модерация** (`AUTO_MODERATION_ENABLED=true` / переключатель в админке): `reject`-правила сразу отклоняют объявление, остальные публикуются без ручного одобрения (включая эвристики `review` и строгие категории). Если автомодерация выключена в админке, решения `review` и строгие категории попадают в ручную очередь. При достижении порога жалоб (`COMPLAINT_REVIEW_THRESHOLD`) объявление переводится в `moderation_status='pending'` и сразу исчезает из поиска до одобрения модератором; о новой жалобе администраторы получают сообщение в личные сообщения ВКонтакте (через `messages.send` от сообщества).
+- **Админка**: вкладка «Сводка» показывает статусы, очередь, расход VK API и переключатели **MAX-кросспоста** (`app_settings.max_crosspost_enabled`; включается только если в `.env` заданы `MAX_BOT_TOKEN` и `MAX_PUBLISH_CHAT_ID`) и **автоматической модерации**. Вверху админки есть встроенная инструкция по всем вкладкам.
 - **Скрытие**: `status='hidden'`, запись сохраняется; посты удаляются задачами `hide` с `on_complete='preserve'` (в транзакции с `SELECT ... FOR UPDATE`). Восстановление скрытых объявлений не поддерживается.
 - **Удаление**: `status='deleting'`, задачи `delete` с `on_complete='remove'`. Запись удаляется только если все delete-задачи выполнены, `vk_post_id IS NULL` и MAX-пост отсутствует или MAX отключён.
 - **Ошибка удаления/скрытия**: для `status IN ('hidden','blocked')` выставляется `sync_status='hidden'`, для `deleting` — `deleting`. Транзиентные ошибки (`1`, `6`, `9`, `10`, сеть/5xx/429) повторяются с backoff; постоянные (`5`, `7`, `14`, `15`, `20`, `21`, `23`, `27`, `28`, `100`, `104`, `113`, `203`, `210`, `703`) сразу переводятся в терминальный `failed`, пишутся в `sync_logs` и `admin_actions` (`queue.permanent_failure`). Cron повторяет только `failed` delete/hide старше 1 часа без пометки `permanent:` (включая `blocked`).
@@ -178,7 +180,7 @@ npm audit --omit=dev --audit-level=high
 - `backend/test/vk.test.js` — VK API-клиент (`api.vk.ru`, `Authorization: Bearer`), загрузка фото одним upload server, корректный `wall.delete` (15/100/104 + `wall.getById`), классификация ошибок.
 - `backend/test/media-url.test.js` — HMAC-подпись, срок жизни, подделка, fallback на `VK_APP_SECRET`.
 - `backend/test/publish-queue.test.js` — координация done/failed и платформы.
-- `backend/test/integration.test.js`, `lifecycle.test.js`, `media-access.test.js`, `maintenance.test.js`, `ratelimit.test.js`, `profile-cache.test.js` — PostgreSQL-интеграция (запускаются при `TEST_DATABASE_URL`): публикация, жалобы и видимость, hide/delete failure + cron retry, постоянные ошибки без повторного retry, guid window 1 ч, reconciliation, подписанные медиа, retention/orphan media, лимит 429 по `platform:userId`, кеш профиля `users.get`.
+- `backend/test/integration.test.js`, `lifecycle.test.js`, `media-access.test.js`, `maintenance.test.js`, `ratelimit.test.js`, `profile-cache.test.js` — PostgreSQL-интеграция (запускаются при `TEST_DATABASE_URL`): публикация, жалобы и видимость + уведомление админа в VK, hide/delete failure + cron retry, постоянные ошибки без повторного retry, guid window 1 ч, reconciliation, подписанные медиа, retention/orphan media, лимит 429 по `platform:userId`, кеш профиля `users.get`, автомодерация и переключатели настроек админки (`/api/admin/settings`).
 - `frontend/src/vk.test.ts`, `navigation.test.tsx`, `pages/CreatePage.test.tsx` — заморозка launch params, launch-параметр `hash`, события `VKWebAppChangeFragment`, hash-навигация, VK-тема, ротация `clientRequestId`.
 
 Интеграционные тесты:
@@ -228,7 +230,7 @@ npm run db:migrate
 npm run db:migrate:dry
 ```
 
-Не сбрасывайте существующую схему деструктивно: добавляйте новые файлы `014_*.sql` и далее. `009_cleanup_legacy_columns.sql` можно отложить через `MIGRATE_SKIP_CLEANUP=true`. Миграция `012_backfill_sync_status.sql` только заполняет `sync_status` по `status` для старых строк (без destructive-операций), `013_vk_api_usage.sql` создаёт таблицу учёта месячных вызовов VK API `vk_api_usage_daily`.
+Не сбрасывайте существующую схему деструктивно: добавляйте новые файлы `015_*.sql` и далее. `009_cleanup_legacy_columns.sql` можно отложить через `MIGRATE_SKIP_CLEANUP=true`. Миграция `012_backfill_sync_status.sql` только заполняет `sync_status` по `status` для старых строк (без destructive-операций), `013_vk_api_usage.sql` создаёт таблицу учёта месячных вызовов VK API `vk_api_usage_daily`, `014_app_settings.sql` — таблицу runtime-настроек админки `app_settings`.
 
 ## Безопасность
 

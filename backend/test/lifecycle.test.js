@@ -59,6 +59,7 @@ test(
       DATABASE_URL: databaseUrl,
       MEDIA_DIRECTORY: mediaDirectory,
       DELETE_MAX_ATTEMPTS: '1',
+      LISTINGS_PER_MINUTE: '100',
     });
     const vk = createControllableVk();
     const storage = {
@@ -77,8 +78,8 @@ test(
     });
 
     await pool.query(`TRUNCATE listings, complaints, publish_queue, media_assets, listing_media,
-      usage_daily, sync_logs, admin_actions, admin_users, processed_webhook_events, users
-      RESTART IDENTITY CASCADE`);
+      usage_daily, sync_logs, admin_actions, admin_users, processed_webhook_events, users,
+      app_settings RESTART IDENTITY CASCADE`);
 
     let phoneCounter = 0;
     const createPayload = () => {
@@ -288,6 +289,81 @@ test(
       );
       assert.equal(task.rows[0].status, 'failed');
       assert.match(task.rows[0].last_error, /^permanent:/);
+    });
+
+    await t.test('automatic moderation and admin settings toggle', async () => {
+      const auth = { authorization: `Bearer ${TEST_ADMIN_TOKEN}` };
+      const initial = await app.inject({ method: 'GET', url: '/api/admin/settings', headers: auth });
+      assert.equal(initial.statusCode, 200);
+      assert.equal(initial.json().autoModeration.enabled, true);
+      assert.equal(initial.json().maxCrosspost.configured, false);
+      assert.equal(initial.json().maxCrosspost.enabled, false);
+
+      const enableMax = await app.inject({
+        method: 'PATCH',
+        url: '/api/admin/settings',
+        headers: auth,
+        payload: { maxCrosspostEnabled: true },
+      });
+      assert.equal(enableMax.statusCode, 400);
+      assert.equal(enableMax.json().code, 'validation.max_crosspost');
+
+      const disableAuto = await app.inject({
+        method: 'PATCH',
+        url: '/api/admin/settings',
+        headers: auth,
+        payload: { autoModerationEnabled: false },
+      });
+      assert.equal(disableAuto.statusCode, 200);
+      assert.equal(disableAuto.json().autoModeration.enabled, false);
+
+      const manual = await app.inject({
+        method: 'POST',
+        url: '/api/listings',
+        headers: launch(42),
+        payload: {
+          ...createPayload(),
+          description: 'Ссылка на сайт: https://example.com/item',
+        },
+      });
+      assert.equal(manual.statusCode, 202);
+      assert.equal(manual.json().moderation_status, 'pending');
+      const manualRow = await pool.query(
+        'SELECT moderation_status FROM listings WHERE id = $1',
+        [manual.json().id]
+      );
+      assert.equal(manualRow.rows[0].moderation_status, 'pending');
+
+      const enableAuto = await app.inject({
+        method: 'PATCH',
+        url: '/api/admin/settings',
+        headers: auth,
+        payload: { autoModerationEnabled: true },
+      });
+      assert.equal(enableAuto.statusCode, 200);
+      assert.equal(enableAuto.json().autoModeration.enabled, true);
+
+      const automatic = await app.inject({
+        method: 'POST',
+        url: '/api/listings',
+        headers: launch(42),
+        payload: {
+          ...createPayload(),
+          description: 'Ссылка на сайт: https://example.com/item',
+        },
+      });
+      assert.equal(automatic.statusCode, 202);
+      assert.equal(automatic.json().moderation_status, 'approved');
+      const queued = await pool.query(
+        "SELECT status FROM publish_queue WHERE listing_id = $1 AND action = 'publish'",
+        [automatic.json().id]
+      );
+      assert.equal(queued.rows[0]?.status, 'pending');
+      await processPublishQueue(ctx);
+      const published = await pool.query('SELECT status FROM listings WHERE id = $1', [
+        automatic.json().id,
+      ]);
+      assert.equal(published.rows[0].status, 'published');
     });
 
     await t.test('reconciliation creates missing publish, hide and delete tasks', async () => {

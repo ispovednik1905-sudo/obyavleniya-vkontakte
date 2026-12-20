@@ -6,6 +6,7 @@ import { createMediaStorage } from './upload.js';
 import { cleanupPublishQueue, processPublishQueue } from './publish-queue.js';
 import { cleanupOrphanMedia, runRetention } from './maintenance.js';
 import { recordVkApiCall } from './vk-usage.js';
+import { withRuntimeConfig } from './settings.js';
 
 const config = loadConfig();
 const pool = createPool(config);
@@ -43,12 +44,17 @@ function runTask(key, name, task) {
 
 const timers = [
   setInterval(
-    () => runTask('queue', 'Publish queue', () => processPublishQueue(ctx)),
+    () =>
+      runTask('queue', 'Publish queue', async () => {
+        ctx.config = await withRuntimeConfig(pool, config);
+        await processPublishQueue(ctx);
+      }),
     config.queue.pollIntervalMs
   ),
   setInterval(
     () =>
       runTask('cleanup', 'Publish queue cleanup', async () => {
+        ctx.config = await withRuntimeConfig(pool, config);
         const result = await cleanupPublishQueue(ctx);
         if (result.recovered || result.retried || result.reconciled) {
           console.log('Publish queue cleanup:', result);
@@ -99,4 +105,7 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 console.log(
   `Publish worker started (maxCrosspost=${config.maxCrosspostEnabled}, poll=${config.queue.pollIntervalMs}ms)`
 );
-runTask('queue', 'Publish queue', () => processPublishQueue(ctx));
+runTask('queue', 'Publish queue', async () => {
+  ctx.config = await withRuntimeConfig(pool, config);
+  await processPublishQueue(ctx);
+});

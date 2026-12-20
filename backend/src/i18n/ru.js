@@ -20,4 +20,16 @@ export const backendMessages = {
     deleteFailed: (platform, listingId) =>
       `Не удалось удалить публикацию ${platform} для объявления ${listingId}`,
   },
+  adminNotifications: {
+    complaint: ({ listingId, title, reporterId, reporterName, reason, count, thresholdReached }) =>
+      [
+        `Новая жалоба на объявление #${listingId} «${title}».`,
+        `Причина: ${reason}`,
+        `Автор: ${reporterName ? `${reporterName} (id${reporterId})` : `id${reporterId}`}`,
+        `Всего жалоб: ${count}${
+          thresholdReached ? ' — достигнут порог, объявление скрыто до проверки.' : ''
+        }`,
+        'Откройте раздел «Админка» → «Жалобы» / «Модерация».',
+      ].join('\n'),
+  },
 };

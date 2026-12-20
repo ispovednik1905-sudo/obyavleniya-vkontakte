@@ -5,6 +5,7 @@ import { normalizePhone } from '../phone.js';
 import { LISTING_SELECT, mapListingRow } from '../listing-view.js';
 import { createMediaSigner } from '../media-url.js';
 import { enqueueActionTasks, enqueuePublishTasks } from '../publish-queue.js';
+import { getEffectiveAutoModerationEnabled, withRuntimeConfig } from '../settings.js';
 import { createListingBodySchema } from '../schemas.js';
 
 const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -106,6 +107,8 @@ export function registerListingRoutes(app, ctx) {
         if (!subcategory) throw appErrors.validationField('category', 'Unknown subcategory');
       }
 
+      const runtimeConfig = await withRuntimeConfig(pool, config);
+      const autoModerationEnabled = await getEffectiveAutoModerationEnabled(pool, config);
       const existing = await pool.query(
         `SELECT id, status, moderation_status, category_code, vk_post_id FROM listings
          WHERE user_id = $1 AND client_request_id = $2`,
@@ -126,7 +129,7 @@ export function registerListingRoutes(app, ctx) {
             );
             if (reset.rows.length) row.status = 'pending';
           }
-          await enqueuePublishTasks(pool, row.id, config);
+          await enqueuePublishTasks(pool, row.id, runtimeConfig);
         }
         return reply.code(200).send({
           id: Number(row.id),
@@ -172,8 +175,9 @@ export function registerListingRoutes(app, ctx) {
         throw appErrors.listingRejected(moderation.reason);
       }
 
-      const moderationStatus =
-        moderation.decision === 'review' || category.moderation_mode === 'strict'
+      const moderationStatus = autoModerationEnabled
+        ? 'approved'
+        : moderation.decision === 'review' || category.moderation_mode === 'strict'
           ? 'pending'
           : 'approved';
 
@@ -224,7 +228,7 @@ export function registerListingRoutes(app, ctx) {
           }
         }
         if (moderationStatus === 'approved') {
-          await enqueuePublishTasks(client, listingId, config);
+          await enqueuePublishTasks(client, listingId, runtimeConfig);
         }
         await client.query('COMMIT');
       } catch (error) {
@@ -352,6 +356,7 @@ export function registerListingRoutes(app, ctx) {
     },
     async (request, reply) => {
       const { vkUser } = request.authInfo;
+      const runtimeConfig = await withRuntimeConfig(pool, config);
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -376,7 +381,7 @@ export function registerListingRoutes(app, ctx) {
            WHERE id = $1`,
           [listing.id]
         );
-        const platforms = await enqueueActionTasks(client, listing, 'hide', 'preserve', config);
+        const platforms = await enqueueActionTasks(client, listing, 'hide', 'preserve', runtimeConfig);
         if (!platforms.length) {
           await client.query("UPDATE listings SET sync_status = 'hidden' WHERE id = $1", [
             listing.id,
@@ -401,6 +406,7 @@ export function registerListingRoutes(app, ctx) {
     },
     async (request, reply) => {
       const { vkUser } = request.authInfo;
+      const runtimeConfig = await withRuntimeConfig(pool, config);
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -419,7 +425,7 @@ export function registerListingRoutes(app, ctx) {
           return reply.code(202).send({ ok: true, status: 'deleting' });
         }
 
-        const platforms = await enqueueActionTasks(client, listing, 'delete', 'remove', config);
+        const platforms = await enqueueActionTasks(client, listing, 'delete', 'remove', runtimeConfig);
         if (!platforms.length) {
           await client.query('DELETE FROM listings WHERE id = $1', [listing.id]);
           await client.query('COMMIT');

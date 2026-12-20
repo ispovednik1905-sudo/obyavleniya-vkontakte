@@ -198,6 +198,16 @@ export const adminUserBodySchema = {
   },
 };
 
+export const adminSettingsPatchSchema = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    maxCrosspostEnabled: { type: 'boolean' },
+    autoModerationEnabled: { type: 'boolean' },
+  },
+};
+
 export const moderationReasonSchema = {
   type: 'object',
   additionalProperties: false,

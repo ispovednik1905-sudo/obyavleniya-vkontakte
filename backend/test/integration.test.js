@@ -18,14 +18,20 @@ function launch(userId) {
 
 function createFakeVk() {
   const deleted = [];
+  const messages = [];
   let nextPost = 100;
   return {
     deleted,
+    messages,
     async usersGet() {
       return [];
     },
     async groupsIsMember() {
       return true;
+    },
+    async messagesSend({ userId, message }) {
+      messages.push({ userId: String(userId), message });
+      return 1;
     },
     async uploadWallPhoto() {
       return `photo-777_${nextPost}`;
@@ -71,7 +77,10 @@ test(
     assert.ok(schema, 'run migrations before integration tests');
 
     await pool.query(`TRUNCATE listings, complaints, publish_queue, media_assets, listing_media,
-      usage_daily, sync_logs, admin_actions, admin_users RESTART IDENTITY CASCADE`);
+      usage_daily, sync_logs, admin_actions, admin_users, app_settings RESTART IDENTITY CASCADE`);
+    await pool.query(
+      "INSERT INTO admin_users (max_user_id, role, added_by) VALUES ('900', 'admin', 'test')"
+    );
 
     const createPayload = (overrides = {}) => ({
       title: 'Телефон',
@@ -155,6 +164,8 @@ test(
         firstListingId,
       ]);
       assert.equal(listing.rows[0].moderation_status, 'pending');
+      assert.ok(vk.messages.some((item) => item.userId === '900'));
+      assert.ok(vk.messages.some((item) => item.message.includes('Новая жалоба')));
       const hiddenFromSearch = await app.inject({ method: 'GET', url: '/api/listings' });
       assert.equal(hiddenFromSearch.json().listings.length, 0);
 

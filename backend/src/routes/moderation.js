@@ -2,6 +2,7 @@ import { appErrors } from '../errors.js';
 import { LISTING_SELECT, mapListingDetail } from '../listing-view.js';
 import { createMediaSigner } from '../media-url.js';
 import { enqueueActionTasks, enqueuePublishTasks } from '../publish-queue.js';
+import { withRuntimeConfig } from '../settings.js';
 import { moderationReasonSchema } from '../schemas.js';
 
 export function registerModerationRoutes(app, ctx) {
@@ -46,6 +47,7 @@ export function registerModerationRoutes(app, ctx) {
     },
     async (request, reply) => {
       const authInfo = await moderator(request);
+      const runtimeConfig = await withRuntimeConfig(pool, config);
       const client = await pool.connect();
       let publishQueued = false;
       let listingId;
@@ -74,7 +76,7 @@ export function registerModerationRoutes(app, ctx) {
               [listing.id]
             );
           }
-          await enqueuePublishTasks(client, listing.id, config);
+          await enqueuePublishTasks(client, listing.id, runtimeConfig);
           publishQueued = true;
         }
         await client.query('COMMIT');
@@ -104,6 +106,7 @@ export function registerModerationRoutes(app, ctx) {
     },
     async (request, reply) => {
       const authInfo = await moderator(request);
+      const runtimeConfig = await withRuntimeConfig(pool, config);
       const client = await pool.connect();
       let listing;
       try {
@@ -125,7 +128,7 @@ export function registerModerationRoutes(app, ctx) {
         );
         listing = result.rows[0];
         if (listing.vk_post_id || listing.max_message_id) {
-          await enqueueActionTasks(client, listing, 'hide', 'preserve', config);
+          await enqueueActionTasks(client, listing, 'hide', 'preserve', runtimeConfig);
         }
         await client.query('COMMIT');
       } catch (error) {
@@ -155,6 +158,7 @@ export function registerModerationRoutes(app, ctx) {
     },
     async (request, reply) => {
       const authInfo = await moderator(request);
+      const runtimeConfig = await withRuntimeConfig(pool, config);
       const client = await pool.connect();
       let listing;
       try {
@@ -176,7 +180,7 @@ export function registerModerationRoutes(app, ctx) {
         );
         listing = result.rows[0];
         if (listing.vk_post_id || listing.max_message_id) {
-          await enqueueActionTasks(client, listing, 'hide', 'preserve', config);
+          await enqueueActionTasks(client, listing, 'hide', 'preserve', runtimeConfig);
         }
         await client.query('COMMIT');
       } catch (error) {

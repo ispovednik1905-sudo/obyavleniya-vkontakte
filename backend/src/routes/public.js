@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { appErrors } from '../errors.js';
 import { LISTING_SELECT, mapListingDetail, mapListingRow } from '../listing-view.js';
 import { createMediaSigner } from '../media-url.js';
+import { getEffectiveMaxCrosspostEnabled } from '../settings.js';
 import { listListingsQuerySchema, listingDetailSchema, listingListSchema } from '../schemas.js';
 
 const VISIBLE_CONDITION = "l.status = 'published' AND l.moderation_status = 'approved'";
@@ -79,7 +80,7 @@ export function registerPublicRoutes(app, ctx) {
       privacyVersion: config.privacyVersion,
       categoriesVersion: version,
       vkAppId: config.vkAppId,
-      maxCrosspostEnabled: config.maxCrosspostEnabled,
+      maxCrosspostEnabled: await getEffectiveMaxCrosspostEnabled(pool, config),
     };
   });
 

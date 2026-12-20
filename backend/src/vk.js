@@ -109,6 +109,21 @@ export function createVkClient({
     return Number(result) === 1;
   }
 
+  async function messagesSend({ userId, message, randomId }, token) {
+    if (!token || !userId) {
+      throw permanentError('VK access token and user ID are required for messages.send');
+    }
+    if (typeof message !== 'string' || !message.trim()) {
+      throw permanentError('VK message text is empty');
+    }
+    const params = {
+      peer_id: String(userId),
+      message: message.slice(0, 4000),
+      random_id: String(randomId ?? Math.floor(Math.random() * 2_000_000_000)),
+    };
+    return call('messages.send', params, token, { rateLimitKey: `user-${userId}` });
+  }
+
   async function uploadWallPhotos(items, groupId, token) {
     if (!Array.isArray(items) || items.length === 0) return [];
     const server = await call('photos.getWallUploadServer', { group_id: groupId }, token, {
@@ -251,6 +266,7 @@ export function createVkClient({
     call,
     usersGet,
     groupsIsMember,
+    messagesSend,
     uploadWallPhoto,
     uploadWallPhotos,
     wallPost,
