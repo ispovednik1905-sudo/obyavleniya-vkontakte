@@ -9,6 +9,7 @@ vi.mock('@vkontakte/vk-bridge', () => ({
 
 import {
   clearListingParam,
+  initialTab,
   openListingHash,
   openSellerHash,
   readDetailId,
@@ -51,5 +52,14 @@ describe('hash navigation', () => {
     window.history.replaceState({}, '', '/#listing=abc&user=not-a-number');
     expect(readDetailId()).toBe(null);
     expect(readProfileUserId()).toBeUndefined();
+  });
+
+  it('opens the admin tab when returning from VK ID OAuth', () => {
+    window.history.replaceState({}, '', '/?vk_id=connected');
+    expect(initialTab()).toBe('admin');
+    window.history.replaceState({}, '', '/?vk_id=denied');
+    expect(initialTab()).toBe('admin');
+    window.history.replaceState({}, '', '/');
+    expect(initialTab()).toBe('search');
   });
 });

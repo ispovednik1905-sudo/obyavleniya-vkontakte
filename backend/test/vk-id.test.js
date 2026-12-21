@@ -224,6 +224,11 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
     assert.deepEqual(result.missingScopes, ['photos']);
     const status = await service.getStatus();
     assert.deepEqual(status.missingScopes, ['photos']);
+    await assert.rejects(
+      () => service.getValidToken(),
+      (error) => error.permanent === true && error.code === 'vk_id_missing_scope'
+    );
+    assert.equal((await service.getStatus()).status, 'active');
     mode = '';
   });
 

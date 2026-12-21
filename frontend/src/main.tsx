@@ -14,8 +14,8 @@ import './styles.css';
 
 document.title = t('app.name');
 
-async function bootstrap() {
-  await initVkBridge();
+function bootstrap() {
+  void initVkBridge();
   hydrateHashFromLaunch();
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>

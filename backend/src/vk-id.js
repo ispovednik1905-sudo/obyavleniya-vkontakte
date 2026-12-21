@@ -58,6 +58,18 @@ function missingScopes(grantedScope) {
   return REQUIRED_SCOPES.filter((scope) => !granted.has(scope));
 }
 
+function assertRequiredScopes(grantedScope) {
+  if (!grantedScope) return;
+  const missing = missingScopes(grantedScope);
+  if (missing.length) {
+    throw oauthError(
+      `VK ID granted scope is missing required permissions: ${missing.join(', ')}`,
+      403,
+      { permanent: true, code: 'vk_id_missing_scope' }
+    );
+  }
+}
+
 export function createVkIdService({
   pool,
   config,
@@ -274,6 +286,7 @@ export function createVkIdService({
           code: 'vk_id_reconnect_required',
         });
       }
+      assertRequiredScopes(row.scope);
       const expiresAt = new Date(row.access_expires_at).getTime();
       if (Number.isFinite(expiresAt) && expiresAt > now() + 5 * 60_000) {
         const token = decryptSecret(row.access_token_enc, config);
@@ -337,7 +350,7 @@ export function createVkIdService({
         inTx = false;
         throw error;
       }
-      await saveTokens(
+      const saved = await saveTokens(
         data,
         {
           deviceId: row.device_id || '',
@@ -347,6 +360,7 @@ export function createVkIdService({
         },
         client
       );
+      assertRequiredScopes(saved.scope);
       await client.query('COMMIT');
       inTx = false;
       return data.access_token;

@@ -57,9 +57,17 @@ export function openSellerHash(sellerId: string) {
   }, 'push');
 }
 
+export function initialTab(): Tab {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('vk_id')) return 'admin';
+  }
+  return readProfileUserId() ? 'profile' : 'search';
+}
+
 export default function App() {
   const demoMode = DEMO_MODE;
-  const [tab, setTab] = useState<Tab>(() => (readProfileUserId() ? 'profile' : 'search'));
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [detailId, setDetailId] = useState<number | null>(() => readDetailId());
   const [profileUserId, setProfileUserId] = useState<string | undefined>(() =>
     readProfileUserId()
