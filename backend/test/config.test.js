@@ -62,7 +62,7 @@ test('production VK ID OAuth requires an https redirect URI', () => {
   assert.equal(config.vkIdClientId, '54982771');
   assert.equal(config.vkIdRedirectUri, 'https://kilocloud.online/api/auth/vk/callback');
   assert.equal(config.vkIdServiceToken, '');
-  assert.equal(config.vkIdClientSecret, '');
+  assert.equal(config.vkIdRevokeUrl, 'https://id.vk.ru/oauth2/revoke');
 
   const withoutRedirect = { ...prodVkId };
   delete withoutRedirect.VK_ID_REDIRECT_URI;
@@ -80,23 +80,22 @@ test('production VK ID OAuth requires an https redirect URI', () => {
   );
 });
 
-test('VK_ID_CLIENT_SECRET is not aliased to service token', () => {
+test('VK ID service token and revoke URL defaults', () => {
   const config = loadConfig({
     ...base,
     NODE_ENV: 'test',
     VK_ID_CLIENT_ID: '777',
-    VK_ID_CLIENT_SECRET: 'client-secret',
     VK_ID_SERVICE_TOKEN: 'service-token',
   });
-  assert.equal(config.vkIdClientSecret, 'client-secret');
   assert.equal(config.vkIdServiceToken, 'service-token');
-  const onlySecret = loadConfig({
+  assert.equal('vkIdClientSecret' in config, false);
+  assert.equal(config.vkIdRevokeUrl, 'https://id.vk.ru/oauth2/revoke');
+  const custom = loadConfig({
     ...base,
     NODE_ENV: 'test',
-    VK_ID_CLIENT_SECRET: 'client-secret-only',
+    VK_ID_REVOKE_URL: 'https://id.vk.test/oauth2/revoke',
   });
-  assert.equal(onlySecret.vkIdClientSecret, 'client-secret-only');
-  assert.equal(onlySecret.vkIdServiceToken, '');
+  assert.equal(custom.vkIdRevokeUrl, 'https://id.vk.test/oauth2/revoke');
 });
 
 test('ALLOW_DEV_AUTH is forbidden in production', () => {
@@ -126,12 +125,11 @@ test('development config gets sane defaults', () => {
   assert.equal(config.vkGetByIdToken, '');
   assert.equal(config.autoModerationEnabled, true);
   assert.equal(config.vkIdClientId, '');
-  assert.equal(config.vkIdClientSecret, '');
   assert.equal(config.vkIdServiceToken, '');
   assert.equal(config.vkIdRedirectUri, 'http://localhost:3000/api/auth/vk/callback');
   assert.equal(config.vkIdAuthorizeUrl, 'https://id.vk.ru/authorize');
   assert.equal(config.vkIdTokenUrl, 'https://id.vk.ru/oauth2/auth');
-  assert.equal(config.vkIdRevokeUrl, '');
+  assert.equal(config.vkIdRevokeUrl, 'https://id.vk.ru/oauth2/revoke');
   assert.equal(config.vkIdScopes, 'wall photos groups');
   assert.equal('maxAlertChatId' in config, false);
 });

@@ -95,7 +95,6 @@ export function createVkIdService({
       ...params,
       client_id: String(config.vkIdClientId),
     });
-    if (config.vkIdClientSecret) body.set('client_secret', config.vkIdClientSecret);
     if (config.vkIdServiceToken) body.set('service_token', config.vkIdServiceToken);
     let response;
     try {
@@ -234,7 +233,7 @@ export function createVkIdService({
       },
       { requireUserId: true }
     );
-    if (data.state !== undefined && data.state !== null && String(data.state) !== state) {
+    if (data.state === undefined || data.state === null || String(data.state) !== state) {
       throw oauthError('VK ID callback state mismatch', 400, {
         permanent: true,
         code: 'vk_id_state_mismatch',
@@ -327,7 +326,11 @@ export function createVkIdService({
           state: refreshState,
           ...(row.scope ? { scope: row.scope } : {}),
         });
-        if (data.state !== undefined && data.state !== null && String(data.state) !== refreshState) {
+        if (
+          data.state === undefined ||
+          data.state === null ||
+          String(data.state) !== refreshState
+        ) {
           throw oauthError('VK ID refresh state mismatch', 400, {
             permanent: true,
             code: 'vk_id_state_mismatch',
@@ -376,15 +379,12 @@ export function createVkIdService({
 
   async function revokeGrant(row) {
     if (!config.vkIdRevokeUrl || !row) return;
-    const token = decryptSecret(row.refresh_token_enc, config) || decryptSecret(row.access_token_enc, config);
-    if (!token) return;
+    const accessToken = decryptSecret(row.access_token_enc, config);
+    if (!accessToken) return;
     const body = new URLSearchParams({
-      token,
-      token_type_hint: 'refresh_token',
       client_id: String(config.vkIdClientId),
+      access_token: accessToken,
     });
-    if (config.vkIdClientSecret) body.set('client_secret', config.vkIdClientSecret);
-    if (config.vkIdServiceToken) body.set('service_token', config.vkIdServiceToken);
     try {
       await fetchImpl(config.vkIdRevokeUrl, {
         method: 'POST',
@@ -419,7 +419,6 @@ export function createVkIdService({
       scopes: config.vkIdScopes,
       clientId: config.vkIdClientId ? String(config.vkIdClientId) : '',
       serviceTokenConfigured: Boolean(config.vkIdServiceToken),
-      clientSecretConfigured: Boolean(config.vkIdClientSecret),
       revocationEnabled: Boolean(config.vkIdRevokeUrl),
     };
   }

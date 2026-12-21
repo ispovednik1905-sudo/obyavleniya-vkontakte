@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import pg from 'pg';
 import { testConfig } from './helpers.js';
 import { createVkIdService } from '../src/vk-id.js';
+import { extractVkIdCallbackParams } from '../src/routes/vk-id.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 const skip = !databaseUrl;
@@ -24,7 +25,6 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
   const config = testConfig({
     DATABASE_URL: databaseUrl,
     VK_ID_CLIENT_ID: '777',
-    VK_ID_CLIENT_SECRET: 'client-secret-1',
     VK_ID_SERVICE_TOKEN: 'service-token-1',
     VK_ID_REDIRECT_URI: 'https://kilocloud.online/api/auth/vk/callback',
     VK_ID_AUTHORIZE_URL: 'https://id.vk.test/authorize',
@@ -101,6 +101,16 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
           state: body.get('state'),
         });
       }
+      if (mode === 'missing_state') {
+        return jsonResponse({
+          access_token: 'user-access-token-1',
+          refresh_token: 'user-refresh-token-1',
+          expires_in: 3600,
+          user_id: 573238112,
+          scope: 'wall photos',
+          token_type: 'Bearer',
+        });
+      }
       if (mode === 'state_mismatch') {
         return jsonResponse({
           access_token: 'user-access-token-1',
@@ -136,7 +146,7 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
     if (body.get('grant_type') === 'refresh_token') {
       if (refreshDelayMs) await new Promise((resolve) => setTimeout(resolve, refreshDelayMs));
       refreshCounter += 1;
-      return jsonResponse({
+      const refreshed = {
         access_token: `user-access-token-r${refreshCounter}`,
         refresh_token: `user-refresh-token-r${refreshCounter}`,
         expires_in: 3600,
@@ -144,7 +154,9 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
         scope: body.get('scope') || 'wall photos',
         token_type: 'Bearer',
         state: body.get('state'),
-      });
+      };
+      if (mode === 'missing_state') delete refreshed.state;
+      return jsonResponse(refreshed);
     }
     return jsonResponse({ error: 'unsupported_grant_type' }, 400);
   };
@@ -196,7 +208,7 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
     assert.equal(body.get('device_id'), 'device-1');
     assert.equal(body.get('state'), state);
     assert.equal(body.get('client_id'), '777');
-    assert.equal(body.get('client_secret'), 'client-secret-1');
+    assert.equal(body.get('client_secret'), null);
     assert.equal(body.get('service_token'), 'service-token-1');
     assert.ok(body.get('code_verifier'));
 
@@ -257,6 +269,13 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
       /state mismatch/
     );
     assert.equal(tokenRequests.length, 1);
+
+    mode = 'missing_state';
+    const missingState = await service.startAuth();
+    await assert.rejects(
+      () => service.handleCallback({ code: 'code-missing-state', state: missingState.state }),
+      /state mismatch/
+    );
 
     mode = '';
     const replay = await service.startAuth();
@@ -391,6 +410,24 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
     mode = '';
   });
 
+  await t.test('refresh response without state marks reconnect_required', async () => {
+    const { state } = await service.startAuth();
+    await service.handleCallback({ code: 'code-state-refresh', state, deviceId: 'device-1' });
+    await pool.query('UPDATE vk_user_tokens SET access_expires_at = $1 WHERE id = 1', [
+      new Date(fixedNow - 10_000),
+    ]);
+    mode = 'missing_state';
+    await assert.rejects(
+      () => service.getValidToken(),
+      (error) =>
+        error.permanent === true &&
+        error.code === 'vk_id_reconnect_required' &&
+        /state mismatch/.test(error.message)
+    );
+    assert.equal((await service.getStatus()).status, 'reconnect_required');
+    mode = '';
+  });
+
   await t.test('disconnect revokes the grant and clears stored tokens', async () => {
     const { state } = await service.startAuth();
     await service.handleCallback({ code: 'code-reconnect', state, deviceId: 'device-1' });
@@ -400,12 +437,51 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
     revokeRequests = [];
     await service.disconnect();
     assert.equal(revokeRequests.length, 1);
-    assert.equal(revokeRequests[0].get('token'), 'user-refresh-token-1');
-    assert.equal(revokeRequests[0].get('token_type_hint'), 'refresh_token');
     assert.equal(revokeRequests[0].get('client_id'), '777');
-    assert.equal(revokeRequests[0].get('client_secret'), 'client-secret-1');
+    assert.equal(revokeRequests[0].get('access_token'), 'user-access-token-1');
+    assert.equal(revokeRequests[0].get('token'), null);
+    assert.equal(revokeRequests[0].get('token_type_hint'), null);
     const after = await service.getStatus();
     assert.equal(after.connected, false);
     assert.equal(after.status, 'disconnected');
   });
 });
+
+test('VK ID callback accepts plain query params and payload fallback', () => {
+  const query = extractVkIdCallbackParams({
+    code: 'code-1',
+    state: 'state-1',
+    device_id: 'device-1',
+  });
+  assert.deepEqual(query, {
+    code: 'code-1',
+    state: 'state-1',
+    deviceId: 'device-1',
+    error: '',
+    errorDescription: '',
+  });
+
+  const encodedPayload = encodeURIComponent(
+    JSON.stringify({ code: 'code-2', state: 'state-2', device_id: 'device-2', type: 'code_v2' })
+  );
+  const fromEncoded = extractVkIdCallbackParams({ payload: encodedPayload });
+  assert.equal(fromEncoded.code, 'code-2');
+  assert.equal(fromEncoded.state, 'state-2');
+  assert.equal(fromEncoded.deviceId, 'device-2');
+
+  const fromRaw = extractVkIdCallbackParams({
+    payload: JSON.stringify({ code: 'code-3', state: 'state-3', device_id: 'device-3' }),
+  });
+  assert.equal(fromRaw.code, 'code-3');
+  assert.equal(fromRaw.state, 'state-3');
+  assert.equal(fromRaw.deviceId, 'device-3');
+
+  const denied = extractVkIdCallbackParams({
+    payload: encodeURIComponent(
+      JSON.stringify({ error: 'access_denied', error_description: 'User denied' })
+    ),
+  });
+  assert.equal(denied.error, 'access_denied');
+  assert.equal(denied.errorDescription, 'User denied');
+});
+

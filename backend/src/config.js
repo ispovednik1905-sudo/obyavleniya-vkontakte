@@ -97,7 +97,6 @@ export function loadConfig(env = process.env) {
   }
 
   const vkIdClientId = optional(env, 'VK_ID_CLIENT_ID');
-  const vkIdClientSecret = optional(env, 'VK_ID_CLIENT_SECRET');
   const vkIdServiceToken = optional(env, 'VK_ID_SERVICE_TOKEN');
   const vkIdRedirectUri = optional(
     env,
@@ -106,7 +105,7 @@ export function loadConfig(env = process.env) {
   );
   const vkIdAuthorizeUrl = optional(env, 'VK_ID_AUTHORIZE_URL', 'https://id.vk.ru/authorize');
   const vkIdTokenUrl = optional(env, 'VK_ID_TOKEN_URL', 'https://id.vk.ru/oauth2/auth');
-  const vkIdRevokeUrl = optional(env, 'VK_ID_REVOKE_URL', '');
+  const vkIdRevokeUrl = optional(env, 'VK_ID_REVOKE_URL', 'https://id.vk.ru/oauth2/revoke');
   const vkIdScopes = optional(env, 'VK_ID_SCOPES', 'wall photos groups');
   if (isProduction && vkIdClientId) {
     if (!vkIdRedirectUri) {
@@ -138,7 +137,6 @@ export function loadConfig(env = process.env) {
     vkGetByIdToken: optional(env, 'VK_GET_BY_ID_TOKEN'),
     secretsKey,
     vkIdClientId,
-    vkIdClientSecret,
     vkIdServiceToken,
     vkIdRedirectUri,
     vkIdAuthorizeUrl,

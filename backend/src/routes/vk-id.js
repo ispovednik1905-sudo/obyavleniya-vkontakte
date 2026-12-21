@@ -1,3 +1,39 @@
+export function parseVkIdPayload(raw) {
+  if (!raw || typeof raw !== 'string') return {};
+  const candidates = [raw];
+  try {
+    const decoded = decodeURIComponent(raw);
+    if (decoded !== raw) candidates.push(decoded);
+  } catch {
+    // Ignore malformed percent-encoding; raw candidate is still tried.
+  }
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
+      // Try next candidate.
+    }
+  }
+  return {};
+}
+
+export function extractVkIdCallbackParams(query = {}) {
+  const payload = parseVkIdPayload(query.payload);
+  const code = query.code ?? payload.code;
+  const state = query.state ?? payload.state;
+  const deviceId = query.device_id ?? payload.device_id;
+  const error = query.error ?? payload.error;
+  const errorDescription = query.error_description ?? payload.error_description;
+  return {
+    code: code ? String(code) : '',
+    state: state ? String(state) : '',
+    deviceId: deviceId ? String(deviceId) : '',
+    error: error ? String(error) : '',
+    errorDescription: errorDescription ? String(errorDescription) : '',
+  };
+}
+
 export function registerVkIdRoutes(app, ctx) {
   const { vkId, pool } = ctx;
 
@@ -13,27 +49,19 @@ export function registerVkIdRoutes(app, ctx) {
   }
 
   app.get('/api/auth/vk/callback', async (request, reply) => {
-    const {
-      code,
-      state,
-      device_id: deviceId,
-      error,
-      error_description: errorDescription,
-    } = request.query || {};
+    const { code, state, deviceId, error, errorDescription } = extractVkIdCallbackParams(
+      request.query || {}
+    );
     if (error) {
       await logEvent('system', 'vk_id.authorization_denied', {
-        error: String(error).slice(0, 100),
-        description: errorDescription ? String(errorDescription).slice(0, 300) : '',
+        error: error.slice(0, 100),
+        description: errorDescription.slice(0, 300),
       });
       return reply.redirect('/?vk_id=denied');
     }
     if (!code || !state) return reply.redirect('/?vk_id=error');
     try {
-      const result = await vkId.handleCallback({
-        code: String(code),
-        state: String(state),
-        deviceId: deviceId ? String(deviceId) : '',
-      });
+      const result = await vkId.handleCallback({ code, state, deviceId });
       await logEvent(result.initiatedBy || 'system', 'vk_id.connected', {
         vkUserId: result.vkUserId,
         scope: result.scope,

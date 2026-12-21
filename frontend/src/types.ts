@@ -132,7 +132,6 @@ export type VkIdStatus = {
   scopes: string;
   clientId: string;
   serviceTokenConfigured: boolean;
-  clientSecretConfigured?: boolean;
   revocationEnabled?: boolean;
 };
 
