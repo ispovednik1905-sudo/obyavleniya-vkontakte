@@ -19,9 +19,48 @@ type Photo = { file: File; url: string };
 
 const MAX_PHOTOS = 10;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_UPLOAD_DIMENSION = 2000;
 
 function delay(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+async function compressImage(file: File): Promise<File> {
+  if (
+    typeof document === 'undefined' ||
+    typeof createImageBitmap !== 'function' ||
+    !/^image\/(jpeg|png|webp)$/i.test(file.type)
+  ) {
+    return file;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_UPLOAD_DIMENSION / Math.max(bitmap.width, bitmap.height));
+    if (scale >= 1 && file.size <= 1_500_000) {
+      bitmap.close?.();
+      return file;
+    }
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) {
+      bitmap.close?.();
+      return file;
+    }
+    context.drawImage(bitmap, 0, 0, width, height);
+    bitmap.close?.();
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.85)
+    );
+    if (!blob || blob.size >= file.size) return file;
+    const name = file.name.replace(/\.[^.]+$/, '') || 'photo';
+    return new File([blob], `${name}.jpg`, { type: 'image/jpeg' });
+  } catch {
+    return file;
+  }
 }
 
 export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => void }) {
@@ -42,6 +81,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
   const [notice, setNotice] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const photosRef = useRef<Photo[]>([]);
+  const uploadedAssets = useRef(new Map<string, string>());
   const clientRequestId = useRef(newClientRequestId());
   const attemptStarted = useRef(false);
 
@@ -94,6 +134,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
 
   function removePhoto(photo: Photo) {
     URL.revokeObjectURL(photo.url);
+    uploadedAssets.current.delete(photo.url);
     setPhotos((current) => current.filter((item) => item !== photo));
   }
 
@@ -104,6 +145,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
 
   function resetForm() {
     photos.forEach((photo) => URL.revokeObjectURL(photo.url));
+    uploadedAssets.current.clear();
     setPhotos([]);
     setTitle('');
     setDescription('');
@@ -126,8 +168,21 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
     return null;
   }
 
+  async function uploadWithRetry(file: File): Promise<{ assetId: string }> {
+    try {
+      return await uploadFile(file);
+    } catch (cause) {
+      if (cause instanceof ApiError && (cause.code === 'network' || cause.code === 'server.error')) {
+        await delay(1000);
+        return uploadFile(file);
+      }
+      throw cause;
+    }
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (phase !== 'idle') return;
     setError(null);
     setNotice(null);
     if (!consent) {
@@ -150,8 +205,14 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
       const imageAssetIds: string[] = [];
       for (const photo of photos) {
         if (photo.file.size > MAX_FILE_BYTES) throw new ApiError('media.size', 'Image is too large');
-        const uploaded = await uploadFile(photo.file);
-        imageAssetIds.push(uploaded.assetId);
+        let assetId = uploadedAssets.current.get(photo.url);
+        if (!assetId) {
+          const prepared = await compressImage(photo.file);
+          const uploaded = await uploadWithRetry(prepared);
+          assetId = uploaded.assetId;
+          uploadedAssets.current.set(photo.url, assetId);
+        }
+        imageAssetIds.push(assetId);
       }
 
       setPhase('publishing');

@@ -215,7 +215,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Сервис `migrate` больше не под profile: `api` и `worker` зависят от его успешного завершения (`service_completed_successfully`). API и собранный фронтенд раздаются на `127.0.0.1:3001`. Для production поставьте HTTPS-прокси (nginx/Caddy) и укажите его URL в настройках VK Mini App.
+Сервис `migrate` больше не под profile: `api` и `worker` зависят от его успешного завершения (`service_completed_successfully`). API и собранный фронтенд раздаются на `127.0.0.1:3001`. Для production поставьте HTTPS-прокси (nginx/Caddy) и укажите его URL в настройках VK Mini App. Для загрузки фото с мобильных устройств через nginx задайте запас по времени: `client_body_timeout 300s; send_timeout 300s; proxy_read_timeout 300s; proxy_send_timeout 300s;` (иначе медленная отправка оригинала фото обрывается `408/499`, и создание объявления не доходит до `/api/listings`). Фронтенд дополнительно сжимает фото до 2000px/JPEG перед отправкой, кеширует уже загруженные `assetId` для повтора и делает один повтор при сетевой ошибке.
 
 ## Staging checklist
 
