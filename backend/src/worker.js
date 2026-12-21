@@ -7,6 +7,7 @@ import { cleanupPublishQueue, processPublishQueue } from './publish-queue.js';
 import { cleanupOrphanMedia, runRetention } from './maintenance.js';
 import { recordVkApiCall } from './vk-usage.js';
 import { withRuntimeConfig } from './settings.js';
+import { createVkIdService } from './vk-id.js';
 
 const config = loadConfig();
 const pool = createPool(config);
@@ -27,8 +28,9 @@ const max = createMaxClient({
   getConfig: () => runtimeState,
 });
 const storage = createMediaStorage({ config });
+const vkId = createVkIdService({ pool, config });
 
-const ctx = { pool, config, vk, max, storage };
+const ctx = { pool, config, vk, max, storage, vkId };
 
 async function refreshRuntimeConfig() {
   const next = await withRuntimeConfig(pool, config);

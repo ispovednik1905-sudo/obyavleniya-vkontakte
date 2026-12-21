@@ -64,6 +64,11 @@ test('development config gets sane defaults', () => {
   assert.equal(config.vkApiMonthlyLimit, 10000);
   assert.equal(config.vkGetByIdToken, '');
   assert.equal(config.autoModerationEnabled, true);
+  assert.equal(config.vkIdClientId, '');
+  assert.equal(config.vkIdRedirectUri, 'http://localhost:3000/api/auth/vk/callback');
+  assert.equal(config.vkIdAuthorizeUrl, 'https://id.vk.ru/authorize');
+  assert.equal(config.vkIdTokenUrl, 'https://id.vk.ru/oauth2/auth');
+  assert.equal(config.vkIdScopes, 'wall photos groups');
   assert.equal('maxAlertChatId' in config, false);
 });
 

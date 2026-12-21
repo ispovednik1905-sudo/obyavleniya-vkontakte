@@ -119,6 +119,20 @@ export type AdminSettings = {
   };
 };
 
+export type VkIdStatus = {
+  configured: boolean;
+  connected: boolean;
+  status: 'active' | 'reconnect_required' | 'disconnected' | string;
+  vkUserId: string | null;
+  scope: string;
+  expiresAt: string | null;
+  updatedAt: string | null;
+  redirectUri: string;
+  scopes: string;
+  clientId: string;
+  serviceTokenConfigured: boolean;
+};
+
 export type Complaint = {
   id: number;
   listing_id: number;

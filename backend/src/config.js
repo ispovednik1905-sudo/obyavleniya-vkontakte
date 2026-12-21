@@ -102,6 +102,20 @@ export function loadConfig(env = process.env) {
     vkAppSecret: optional(env, 'VK_APP_SECRET'),
     vkAccessToken: optional(env, 'VK_ACCESS_TOKEN'),
     vkGetByIdToken: optional(env, 'VK_GET_BY_ID_TOKEN'),
+    vkIdClientId: optional(env, 'VK_ID_CLIENT_ID'),
+    vkIdServiceToken: optional(
+      env,
+      'VK_ID_SERVICE_TOKEN',
+      optional(env, 'VK_ID_CLIENT_SECRET')
+    ),
+    vkIdRedirectUri: optional(
+      env,
+      'VK_ID_REDIRECT_URI',
+      'http://localhost:3000/api/auth/vk/callback'
+    ),
+    vkIdAuthorizeUrl: optional(env, 'VK_ID_AUTHORIZE_URL', 'https://id.vk.ru/authorize'),
+    vkIdTokenUrl: optional(env, 'VK_ID_TOKEN_URL', 'https://id.vk.ru/oauth2/auth'),
+    vkIdScopes: optional(env, 'VK_ID_SCOPES', 'wall photos groups'),
     vkGroupId,
     vkApiVersion: optional(env, 'VK_API_VERSION', '5.199'),
     vkApiUrl: optional(env, 'VK_API_URL', 'https://api.vk.ru/method'),

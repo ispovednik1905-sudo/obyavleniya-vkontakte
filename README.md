@@ -28,7 +28,8 @@ backend/   Fastify + PostgreSQL
   src/media-url.js     HMAC-подпись URL непубличных фото
   src/worker.js        воркер очереди, очистки медиа и retention
   src/settings.js      runtime-настройки админки (MAX-кросспост, автомодерация)
-  migrations/          нумерованные SQL-миграции (001–014)
+  src/vk-id.js         VK ID OAuth (PKCE, refresh) для пользовательского токена VK API
+  migrations/          нумерованные SQL-миграции (001–015)
 ```
 
 `publish_queue` — источник истины для жизненного цикла публикаций. BullMQ/Redis не требуется.
@@ -77,6 +78,7 @@ npm run dev
 - `VK_APP_SECRET` — защищённый ключ приложения (проверка `sign`);
 - `VK_ACCESS_TOKEN` — ключ доступа VK API для `wall.*`, `photos.*`, `users.get`, `groups.isMember`;
 - `VK_GET_BY_ID_TOKEN` — необязательный отдельный ключ (service/user) для `wall.getById` при проверке `wall.delete`; если пусто, используется `VK_ACCESS_TOKEN`;
+- `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN`, `VK_ID_REDIRECT_URI`, `VK_ID_SCOPES` — OAuth-приложение VK ID Web (новый Standalone) для получения пользовательского токена с правами `wall`/`photos`; токен и refresh token хранятся зашифрованными в `vk_user_tokens`, обновляются автоматически; подключается в админке кнопкой «Подключить VK ID» (см. «VK ID OAuth»);
 - `VK_GROUP_ID` — ID сообщества без минуса (куда публикуются объявления);
 - `VK_API_URL` — по умолчанию `https://api.vk.ru/method`, `VK_API_VERSION=5.199` (последняя версия в списке версий VK; в `api/api-requests` упомянута 5.131 — параметр настраиваемый);
 - `VK_API_MONTHLY_LIMIT` — лимит вызовов VK API в месяц для мониторинга (по умолчанию `10000` — лимит без верификации бизнес-профиля VK ID; после верификации — `100000000`);
@@ -92,6 +94,17 @@ npm run dev
 3. Ключ сообщества создаётся в сообществе: «Управление → Дополнительно → Работа с API → Ключи доступа → Создать ключ». Укажите ID сообщества в `VK_GROUP_ID`.
 4. При запуске из сообщества VK передаёт launch params `vk_group_id` и `vk_viewer_group_role`; приложение сейчас всегда использует `VK_GROUP_ID` из окружения (single-community).
 5. Если в реальном сообществе ключ сообщества не проходит `wall.post`/`photos.*`/`wall.getById` (см. «Ограничения VK API»), зафиксируйте решение по токену/верификации до пилота.
+
+### 4.1. VK ID OAuth для публикации (Standalone/Web)
+
+По ответу поддержки VK `wall.post`, `wall.delete`, `photos.getWallUploadServer` и `photos.saveWallPhoto` требуют **пользовательский токен**; Mini Apps для постинга не предназначены. Mini App `54980185` остаётся интерфейсом, а для публикации создаётся отдельное приложение:
+
+1. В `https://id.vk.ru/business/go` создайте/подтвердите профиль бизнеса и Web-приложение: базовый домен `kilocloud.online`, доверенный redirect URL `https://kilocloud.online/api/auth/vk/callback`, тип «конфиденциальное» (если обмен кода идёт на backend — нужен `service_token`).
+2. В «Доступы → Расширенные доступы» должны быть доступны `wall`, `photos` (и `groups` при необходимости). Если их нет — запросите доступ через `devsupport@corp.vk.com`.
+3. Заполните `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN`, `VK_ID_REDIRECT_URI`, `VK_ID_SCOPES` в `.env` и перезапустите `api`. `VK_ID_REDIRECT_URI` должен точно совпадать с redirect URL в кабинете VK ID.
+4. Войдите в Mini App как администратор (VK ID из `admin_users`), откройте **Админка → Сводка → Настройки → «Публикация во ВКонтакте (VK ID OAuth)»** и нажмите **«Подключить VK ID»**. Авторизация откроется в новой вкладке браузера; войдите под аккаунтом администратора сообщества.
+5. После возврата на `/?vk_id=connected` токены сохранены. Access token живёт 1 час, refresh token — 180 дней; `worker`/`api` обновляют access token автоматически. При ошибке refresh подключение помечается `reconnect_required`, в журнале появляется `vk_id.refresh_failed` — нужно «Переподключить VK ID».
+6. Пока VK ID не подключён, публикация использует fallback `VK_ACCESS_TOKEN` (community-токен): текст в ВК может публиковаться, но `photos.getWallUploadServer` вернёт ошибку 27. После подключения VK ID публикация идёт с пользовательским токеном.
 
 ### 5. Параметры запуска, подпись и hash
 
@@ -230,7 +243,7 @@ npm run db:migrate
 npm run db:migrate:dry
 ```
 
-Не сбрасывайте существующую схему деструктивно: добавляйте новые файлы `015_*.sql` и далее. `009_cleanup_legacy_columns.sql` можно отложить через `MIGRATE_SKIP_CLEANUP=true`. Миграция `012_backfill_sync_status.sql` только заполняет `sync_status` по `status` для старых строк (без destructive-операций), `013_vk_api_usage.sql` создаёт таблицу учёта месячных вызовов VK API `vk_api_usage_daily`, `014_app_settings.sql` — таблицу runtime-настроек админки `app_settings`.
+Не сбрасывайте существующую схему деструктивно: добавляйте новые файлы `016_*.sql` и далее. `009_cleanup_legacy_columns.sql` можно отложить через `MIGRATE_SKIP_CLEANUP=true`. Миграция `012_backfill_sync_status.sql` только заполняет `sync_status` по `status` для старых строк (без destructive-операций), `013_vk_api_usage.sql` создаёт таблицу учёта месячных вызовов VK API `vk_api_usage_daily`, `014_app_settings.sql` — таблицу runtime-настроек админки `app_settings`, `015_vk_id_oauth.sql` — таблицы `vk_oauth_states` и `vk_user_tokens` (зашифрованные токены VK ID).
 
 ## Безопасность
 

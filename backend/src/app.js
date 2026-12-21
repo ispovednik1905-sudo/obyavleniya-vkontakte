@@ -15,6 +15,8 @@ import { createMaxClient } from './max.js';
 import { appErrorBody, isAppError } from './errors.js';
 import { createSlidingWindowLimiter } from './rate-limiter.js';
 import { recordVkApiCall } from './vk-usage.js';
+import { createVkIdService } from './vk-id.js';
+import { registerVkIdRoutes } from './routes/vk-id.js';
 import { registerPublicRoutes } from './routes/public.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerListingRoutes } from './routes/listings.js';
@@ -22,7 +24,15 @@ import { registerComplaintRoutes } from './routes/complaints.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerModerationRoutes } from './routes/moderation.js';
 
-export async function buildApp({ config, pool, logger = true, vk, max, storage } = {}) {
+export async function buildApp({
+  config,
+  pool,
+  logger = true,
+  vk,
+  max,
+  storage,
+  vkIdService = null,
+} = {}) {
   const app = Fastify({
     logger: logger === false ? false : { level: config.logLevel },
     trustProxy: config.trustProxy,
@@ -118,6 +128,7 @@ export async function buildApp({ config, pool, logger = true, vk, max, storage }
       messagesUrl: config.maxMessagesUrl,
       uploadUrl: config.maxUploadUrl,
     });
+  const vkId = vkIdService || createVkIdService({ pool, config });
 
   await mediaStorage.ensureDirectories();
 
@@ -129,9 +140,11 @@ export async function buildApp({ config, pool, logger = true, vk, max, storage }
     storage: mediaStorage,
     vk: vkClient,
     max: maxClient,
+    vkId,
   };
 
   registerPublicRoutes(app, ctx);
+  registerVkIdRoutes(app, ctx);
   registerMediaRoutes(app, ctx);
   registerListingRoutes(app, ctx);
   registerComplaintRoutes(app, ctx);

@@ -97,6 +97,25 @@ export function registerAdminRoutes(app, ctx) {
     return getAdminSettings(pool, ctx.config);
   });
 
+  app.get('/api/admin/vk-id/status', async (request) => {
+    await admin(request);
+    return ctx.vkId.getStatus();
+  });
+
+  app.post('/api/admin/vk-id/start', async (request) => {
+    const authInfo = await admin(request);
+    const result = await ctx.vkId.startAuth();
+    await logAction(authInfo, 'vk_id.oauth_started', 'vk_id', '1');
+    return result;
+  });
+
+  app.post('/api/admin/vk-id/disconnect', async (request) => {
+    const authInfo = await admin(request);
+    await ctx.vkId.disconnect();
+    await logAction(authInfo, 'vk_id.disconnected', 'vk_id', '1');
+    return ctx.vkId.getStatus();
+  });
+
   app.patch(
     '/api/admin/settings',
     { schema: { body: adminSettingsPatchSchema } },

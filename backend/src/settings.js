@@ -12,7 +12,7 @@ function secretKey(config) {
   return crypto.createHash('sha256').update(`app-settings:${source}`).digest();
 }
 
-function encryptSecret(value, config) {
+export function encryptSecret(value, config) {
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', secretKey(config), iv);
   const encrypted = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
@@ -20,7 +20,7 @@ function encryptSecret(value, config) {
   return `enc:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
 }
 
-function decryptSecret(raw, config) {
+export function decryptSecret(raw, config) {
   if (typeof raw !== 'string') return '';
   if (!raw.startsWith('enc:')) return raw;
   const parts = raw.split(':');

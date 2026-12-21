@@ -155,6 +155,27 @@ export const ru: Record<string, string> = {
   'admin.settings.maxEmpty': 'Укажите токен бота или ID чата MAX',
   'admin.settings.maxToggle': 'Включить MAX-кросспост',
   'admin.settings.autoModerationToggle': 'Автоматическая модерация новых объявлений',
+  'admin.vkId.title': 'Публикация во ВКонтакте (VK ID OAuth)',
+  'admin.vkId.status': 'Статус',
+  'admin.vkId.connected': 'VK ID подключён',
+  'admin.vkId.disconnected': 'VK ID не подключён',
+  'admin.vkId.reconnect': 'Требуется переподключение VK ID',
+  'admin.vkId.userId': 'VK ID аккаунта: {id}',
+  'admin.vkId.scope': 'Выданные права: {scope}',
+  'admin.vkId.expires': 'Access token действует до: {date}',
+  'admin.vkId.redirect': 'Redirect URL (должен совпадать с настройками VK ID): {uri}',
+  'admin.vkId.scopes': 'Запрошенные права: {scopes}',
+  'admin.vkId.connect': 'Подключить VK ID',
+  'admin.vkId.reconnectButton': 'Переподключить VK ID',
+  'admin.vkId.disconnect': 'Отключить VK ID',
+  'admin.vkId.openLink': 'Если окно не открылось, перейдите по ссылке:',
+  'admin.vkId.openLinkButton': 'Открыть страницу авторизации VK ID',
+  'admin.vkId.notConfigured':
+    'VK ID OAuth не настроен: добавьте VK_ID_CLIENT_ID, VK_ID_SERVICE_TOKEN, VK_ID_REDIRECT_URI и VK_ID_SCOPES в .env на сервере и перезапустите api.',
+  'admin.vkId.help':
+    'Подключите VK ID пользователя-администратора сообщества: это даст пользовательский токен с правами wall/photos для публикации объявлений и фото. Ссылка открывается в новой вкладке браузера; после входа VK ID перенаправит на callback и сохранит токены на сервере.',
+  'admin.vkId.connectStarted':
+    'Ссылка авторизации VK ID создана. Откройте её в новой вкладке и войдите под аккаунтом администратора сообщества.',
   'admin.help.title': 'Инструкция по работе с админкой',
   'admin.help.stats':
     'Статусы объявлений, число жалоб, очередь публикаций (pending/failed), расход VK API и переключатели MAX-кросспоста и автоматической модерации. MAX-кросспост включается только после настройки MAX_BOT_TOKEN и MAX_PUBLISH_CHAT_ID на сервере.',

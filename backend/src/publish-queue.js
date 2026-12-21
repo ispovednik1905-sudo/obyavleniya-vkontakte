@@ -28,6 +28,18 @@ function isGuidWindowExceeded(job, now = Date.now()) {
   return now - createdAt >= VK_GUID_TTL_MS;
 }
 
+export async function resolveVkPublishToken(ctx) {
+  try {
+    if (ctx.vkId && typeof ctx.vkId.getValidToken === 'function') {
+      const token = await ctx.vkId.getValidToken();
+      if (token) return token;
+    }
+  } catch {
+    // Fall back to the configured token.
+  }
+  return ctx.config.vkAccessToken || '';
+}
+
 export const QUEUE_STATUS = {
   pending: 'pending',
   processing: 'processing',
@@ -90,7 +102,10 @@ async function publishToVk(job, ctx) {
     return { skipped: `status_${listing.status}` };
   }
   if (listing.moderation_status !== 'approved') return { skipped: 'moderation_not_approved' };
-  if (!config.vkAccessToken) throw permanentFailure('VK_ACCESS_TOKEN is required for publication');
+  const vkToken = await resolveVkPublishToken(ctx);
+  if (!vkToken) {
+    throw permanentFailure('VK user token (VK ID OAuth) or VK_ACCESS_TOKEN is required for publication');
+  }
   if (!config.vkGroupId) throw permanentFailure('VK_GROUP_ID is required for publication');
   if (isGuidWindowExceeded(job)) {
     throw permanentFailure('VK wall.post guid window of 1 hour exceeded; manual republish required');
@@ -108,7 +123,7 @@ async function publishToVk(job, ctx) {
   let attachments = [];
   if (items.length) {
     if (typeof vk.uploadWallPhotos === 'function') {
-      attachments = await vk.uploadWallPhotos(items, config.vkGroupId, config.vkAccessToken);
+      attachments = await vk.uploadWallPhotos(items, config.vkGroupId, vkToken);
     } else {
       for (const item of items) {
         attachments.push(
@@ -117,7 +132,7 @@ async function publishToVk(job, ctx) {
             item.mimeType,
             item.filename,
             config.vkGroupId,
-            config.vkAccessToken
+            vkToken
           )
         );
       }
@@ -132,7 +147,7 @@ async function publishToVk(job, ctx) {
       attachments,
       guid: `obyavlenie${listing.id}`,
     },
-    config.vkAccessToken
+    vkToken
   );
 
   await pool.query(
@@ -213,13 +228,14 @@ async function deletePlatformPost(job, ctx) {
 
   if (job.platform === 'vk') {
     if (!listing.vk_post_id) return { skipped: 'no_post' };
-    if (!config.vkAccessToken || !config.vkGroupId) {
+    const vkToken = await resolveVkPublishToken(ctx);
+    if (!vkToken || !config.vkGroupId) {
       throw permanentFailure('VK credentials are required to delete the publication');
     }
     await vk.wallDelete(
       { groupId: config.vkGroupId, postId: listing.vk_post_id },
-      config.vkAccessToken,
-      { verifyToken: config.vkGetByIdToken || config.vkAccessToken }
+      vkToken,
+      { verifyToken: config.vkGetByIdToken || config.vkAccessToken || vkToken }
     );
     await pool.query('UPDATE listings SET vk_post_id = NULL WHERE id = $1', [listing.id]);
     return { deleted: String(listing.vk_post_id) };

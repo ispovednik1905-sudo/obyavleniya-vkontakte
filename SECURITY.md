@@ -5,6 +5,7 @@
 - Все runtime-секреты — только в окружении/`.env` на сервере, права `600`, владелец — сервисный пользователь. `.env` не коммитится и не копируется в образ.
 - В production обязательны `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN`. Дополнительно задайте отдельный `MEDIA_URL_SECRET` для подписи URL непубличных фото.
 - `VK_GET_BY_ID_TOKEN` — опциональный отдельный ключ (service/user) для `wall.getById` при проверке удаления поста; не публиковать и не логировать, хранить только в `.env`/секретах.
+- `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN` — OAuth-приложение VK ID Web для пользовательского токена VK API (права `wall`/`photos`). Access/refresh токены VK ID хранятся в `vk_user_tokens` в зашифрованном виде (AES-256-GCM), не возвращаются API и не пишутся в логи; при ошибке refresh подключение помечается `reconnect_required`.
 - Если `MEDIA_URL_SECRET` не задан, ключ подписи медиа детерминированно выводится из `VK_APP_SECRET`. Ротация `VK_APP_SECRET` при этом инвалидирует выданные ссылки.
 - `POSTGRES_PASSWORD` используется только для подключения API/воркера/миграций к PostgreSQL.
 - `MAX_BOT_TOKEN` и `MAX_PUBLISH_CHAT_ID` опциональны и относятся только к исходящему кросспосту VK → MAX.

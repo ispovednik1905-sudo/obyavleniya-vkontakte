@@ -4,6 +4,7 @@ import {
   enqueueActionTasks,
   enqueuePublishTasks,
   evaluateCompletion,
+  resolveVkPublishToken,
 } from '../src/publish-queue.js';
 import { buildVkPostText } from '../src/publish.js';
 
@@ -72,6 +73,25 @@ test('delete tasks are created only for platforms that actually have posts', asy
     [['vk', 'hide']]
   );
   assert.equal(vkOnly.calls[0].params[3], 'preserve');
+});
+
+test('VK ID user token takes priority over VK_ACCESS_TOKEN fallback', async () => {
+  const withUserToken = await resolveVkPublishToken({
+    vkId: { getValidToken: async () => 'vk-id-user-token' },
+    config: { vkAccessToken: 'community-token' },
+  });
+  assert.equal(withUserToken, 'vk-id-user-token');
+
+  const fallback = await resolveVkPublishToken({
+    vkId: { getValidToken: async () => null },
+    config: { vkAccessToken: 'community-token' },
+  });
+  assert.equal(fallback, 'community-token');
+
+  const noOauth = await resolveVkPublishToken({
+    config: { vkAccessToken: 'community-token' },
+  });
+  assert.equal(noOauth, 'community-token');
 });
 
 test('buildVkPostText highlights title and fields with emoji labels', () => {

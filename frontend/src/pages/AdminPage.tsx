@@ -11,6 +11,7 @@ import type {
   Complaint,
   ListingDetail,
   ModerationRule,
+  VkIdStatus,
 } from '../types';
 
 type Tab = 'stats' | 'moderation' | 'complaints' | 'categories' | 'rules' | 'users' | 'actions';
@@ -32,6 +33,8 @@ export default function AdminPage() {
   const [maxTokenInput, setMaxTokenInput] = useState('');
   const [maxChatIdInput, setMaxChatIdInput] = useState('');
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
+  const [vkId, setVkId] = useState<VkIdStatus | null>(null);
+  const [vkIdAuthUrl, setVkIdAuthUrl] = useState<string | null>(null);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
   const [rules, setRules] = useState<ModerationRule[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -66,13 +69,15 @@ export default function AdminPage() {
         const data = await adminRequest<{ complaints: Complaint[] }>(token || null, '/admin/complaints');
         setComplaints(data.complaints);
       } else if (tab === 'stats') {
-        const [statsData, settingsData] = await Promise.all([
+        const [statsData, settingsData, vkIdStatus] = await Promise.all([
           adminRequest<AdminStats>(token || null, '/admin/stats'),
           adminRequest<AdminSettings>(token || null, '/admin/settings'),
+          adminRequest<VkIdStatus>(token || null, '/admin/vk-id/status'),
         ]);
         setStats(statsData);
         setSettings(settingsData);
         setMaxChatIdInput(settingsData.maxCrosspost.chatId || '');
+        setVkId(vkIdStatus);
       } else if (tab === 'categories') {
         const data = await adminRequest<{ categories: AdminCategory[] }>(token || null, '/admin/categories');
         setCategories(data.categories);
@@ -122,6 +127,27 @@ export default function AdminPage() {
       setError(localizeError(cause));
       return false;
     }
+  }
+
+  async function startVkIdAuth() {
+    setError(null);
+    setSettingsNotice(null);
+    try {
+      const data = await adminRequest<{ url: string }>(token || null, '/admin/vk-id/start', {
+        method: 'POST',
+      });
+      setVkIdAuthUrl(data.url);
+      setSettingsNotice(t('admin.vkId.connectStarted'));
+      window.open(data.url, '_blank', 'noopener,noreferrer');
+      void loadTab();
+    } catch (cause) {
+      setError(localizeError(cause));
+    }
+  }
+
+  async function disconnectVkId() {
+    const ok = await act('/admin/vk-id/disconnect', 'POST');
+    if (ok) setVkIdAuthUrl(null);
   }
 
   async function saveMaxSettings(event: FormEvent) {
@@ -319,6 +345,61 @@ export default function AdminPage() {
                 />
                 <span>{t('admin.settings.autoModerationToggle')}</span>
               </label>
+            </div>
+          ) : null}
+          {vkId ? (
+            <div className="sync-rule">
+              <h3>{t('admin.vkId.title')}</h3>
+              <p className="muted">{t('admin.vkId.help')}</p>
+              <p className="muted">
+                {t('admin.vkId.status')}:{' '}
+                {vkId.connected
+                  ? t('admin.vkId.connected')
+                  : vkId.status === 'reconnect_required'
+                    ? t('admin.vkId.reconnect')
+                    : t('admin.vkId.disconnected')}
+              </p>
+              {vkId.configured ? (
+                <>
+                  {vkId.connected && vkId.vkUserId ? (
+                    <p className="muted">{t('admin.vkId.userId', { id: vkId.vkUserId })}</p>
+                  ) : null}
+                  {vkId.scope ? (
+                    <p className="muted">{t('admin.vkId.scope', { scope: vkId.scope })}</p>
+                  ) : null}
+                  {vkId.expiresAt ? (
+                    <p className="muted">
+                      {t('admin.vkId.expires', { date: new Date(vkId.expiresAt).toLocaleString('ru-RU') })}
+                    </p>
+                  ) : null}
+                  <p className="muted">{t('admin.vkId.redirect', { uri: vkId.redirectUri })}</p>
+                  <p className="muted">{t('admin.vkId.scopes', { scopes: vkId.scopes })}</p>
+                  <div className="sync-actions">
+                    <button type="button" onClick={() => void startVkIdAuth()}>
+                      {vkId.connected ? t('admin.vkId.reconnectButton') : t('admin.vkId.connect')}
+                    </button>
+                    {vkId.connected ? (
+                      <button
+                        type="button"
+                        className="danger-button"
+                        onClick={() => void disconnectVkId()}
+                      >
+                        {t('admin.vkId.disconnect')}
+                      </button>
+                    ) : null}
+                  </div>
+                  {vkIdAuthUrl ? (
+                    <p className="muted">
+                      {t('admin.vkId.openLink')}{' '}
+                      <a href={vkIdAuthUrl} target="_blank" rel="noreferrer">
+                        {t('admin.vkId.openLinkButton')}
+                      </a>
+                    </p>
+                  ) : null}
+                </>
+              ) : (
+                <p className="muted">{t('admin.vkId.notConfigured')}</p>
+              )}
             </div>
           ) : null}
         </div>
