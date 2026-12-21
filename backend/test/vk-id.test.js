@@ -151,7 +151,7 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
         refresh_token: `user-refresh-token-r${refreshCounter}`,
         expires_in: 3600,
         user_id: 573238112,
-        scope: body.get('scope') || 'wall photos',
+        scope: mode === 'missing_scope' ? 'vkid.personal_info' : body.get('scope') || 'wall photos',
         token_type: 'Bearer',
         state: body.get('state'),
       };
@@ -408,6 +408,33 @@ test('VK ID OAuth: PKCE, state, callback exchange, refresh and revocation', { sk
     );
     assert.equal(tokenRequests.length, 0);
     mode = '';
+  });
+
+  await t.test('rotated tokens are persisted even if refreshed scope lacks required permissions', async () => {
+    const { state } = await service.startAuth();
+    await service.handleCallback({ code: 'code-narrow-refresh', state, deviceId: 'device-1' });
+    await pool.query(
+      'UPDATE vk_user_tokens SET access_expires_at = $1, scope = $2 WHERE id = 1',
+      [new Date(fixedNow - 10_000), 'wall photos']
+    );
+    const before = await pool.query('SELECT access_expires_at FROM vk_user_tokens WHERE id = 1');
+    const beforeCount = refreshCounter;
+    mode = 'missing_scope';
+    await assert.rejects(
+      () => service.getValidToken(),
+      (error) => error.permanent === true && error.code === 'vk_id_missing_scope'
+    );
+    mode = '';
+    const after = await pool.query('SELECT scope, access_expires_at FROM vk_user_tokens WHERE id = 1');
+    assert.equal(after.rows[0].scope, 'vkid.personal_info');
+    assert.notEqual(
+      new Date(after.rows[0].access_expires_at).getTime(),
+      new Date(before.rows[0].access_expires_at).getTime()
+    );
+    assert.equal(refreshCounter, beforeCount + 1);
+    const status = await service.getStatus();
+    assert.equal(status.status, 'active');
+    assert.deepEqual(status.missingScopes, ['wall', 'photos']);
   });
 
   await t.test('refresh response without state marks reconnect_required', async () => {

@@ -363,9 +363,9 @@ export function createVkIdService({
         },
         client
       );
-      assertRequiredScopes(saved.scope);
       await client.query('COMMIT');
       inTx = false;
+      assertRequiredScopes(saved.scope);
       return data.access_token;
     } catch (error) {
       if (inTx) {
