@@ -55,6 +55,27 @@ export default function AdminPage() {
   }, [token]);
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const vkIdResult = params.get('vk_id');
+    if (!vkIdResult) return;
+    if (vkIdResult === 'connected') {
+      setSettingsNotice(t('admin.vkId.callbackConnected'));
+      setTab('stats');
+    } else if (vkIdResult === 'denied') {
+      setSettingsNotice(t('admin.vkId.callbackDenied'));
+    } else {
+      setSettingsNotice(t('admin.vkId.callbackError'));
+    }
+    params.delete('vk_id');
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      '',
+      `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`
+    );
+  }, []);
+
+  useEffect(() => {
     void loadMe();
   }, [loadMe]);
 
@@ -366,6 +387,11 @@ export default function AdminPage() {
                   ) : null}
                   {vkId.scope ? (
                     <p className="muted">{t('admin.vkId.scope', { scope: vkId.scope })}</p>
+                  ) : null}
+                  {vkId.missingScopes?.length ? (
+                    <p className="error">
+                      {t('admin.vkId.missingScopes', { scopes: vkId.missingScopes.join(', ') })}
+                    </p>
                   ) : null}
                   {vkId.expiresAt ? (
                     <p className="muted">

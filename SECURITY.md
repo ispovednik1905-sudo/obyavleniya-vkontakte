@@ -3,9 +3,9 @@
 ## 1. Хранение секретов
 
 - Все runtime-секреты — только в окружении/`.env` на сервере, права `600`, владелец — сервисный пользователь. `.env` не коммитится и не копируется в образ.
-- В production обязательны `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN`. Дополнительно задайте отдельный `MEDIA_URL_SECRET` для подписи URL непубличных фото.
+- В production обязательны `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN`, `SECRETS_KEY` (≥ 32 символов). Дополнительно задайте отдельный `MEDIA_URL_SECRET` для подписи URL непубличных фото. `SECRETS_KEY` — ключ AES-256-GCM для `vk_user_tokens` и `app_settings`; значения, зашифрованные ранее без него, расшифровываются legacy-ключом `MEDIA_URL_SECRET`/`VK_APP_SECRET`.
 - `VK_GET_BY_ID_TOKEN` — опциональный отдельный ключ (service/user) для `wall.getById` при проверке удаления поста; не публиковать и не логировать, хранить только в `.env`/секретах.
-- `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN` — OAuth-приложение VK ID Web для пользовательского токена VK API (права `wall`/`photos`). Access/refresh токены VK ID хранятся в `vk_user_tokens` в зашифрованном виде (AES-256-GCM), не возвращаются API и не пишутся в логи; при ошибке refresh подключение помечается `reconnect_required`.
+- `VK_ID_CLIENT_ID`, `VK_ID_REDIRECT_URI`, опционально `VK_ID_CLIENT_SECRET`, `VK_ID_SERVICE_TOKEN`, `VK_ID_REVOKE_URL` — OAuth-приложение VK ID Web для пользовательского токена VK API (права `wall`/`photos`). Поток OAuth 2.1 Authorization Code + PKCE (`S256`), `state` 256 бит одноразовый (атомарное потребление, TTL 10 мин, привязка `initiated_by`), `redirect_uri` фиксирован в конфиге; в production `VK_ID_REDIRECT_URI` и endpoints обязаны использовать `https`. Access/refresh токены VK ID хранятся в `vk_user_tokens` в зашифрованном виде (AES-256-GCM, ключ `SECRETS_KEY`), не возвращаются API и не пишутся в логи. Refresh выполняется под `SELECT ... FOR UPDATE`, шлёт только выданный `scope`; временные сбои (сеть/5xx/таймаут 10 с) не меняют статус, постоянные OAuth-ошибки (`invalid_grant` и т.п.) переводят подключение в `reconnect_required` и пишут `vk_id.refresh_failed`.
 - Если `MEDIA_URL_SECRET` не задан, ключ подписи медиа детерминированно выводится из `VK_APP_SECRET`. Ротация `VK_APP_SECRET` при этом инвалидирует выданные ссылки.
 - `POSTGRES_PASSWORD` используется только для подключения API/воркера/миграций к PostgreSQL.
 - `MAX_BOT_TOKEN` и `MAX_PUBLISH_CHAT_ID` опциональны и относятся только к исходящему кросспосту VK → MAX.
@@ -21,6 +21,8 @@
 | `VK_GET_BY_ID_TOKEN` | при утечке/ротации | перевыпустить service/user-ключ для `wall.getById` → обновить `.env` → перезапустить `api` и `worker` |
 | `VK_APP_SECRET` | при утечке или смене ключа приложения | перевыпустить защищённый ключ в настройках VK Mini App → обновить `.env` → перезапустить `api` и `worker` |
 | `MEDIA_URL_SECRET` | при утечке, планово | `openssl rand -hex 32` → `.env` → перезапустить `api`; старые подписанные ссылки перестанут работать (TTL 1 ч) |
+| `SECRETS_KEY` | при утечке, планово | `openssl rand -hex 32` → `.env` → перезапустить `api`/`worker`; `app_settings` и `vk_user_tokens` придётся перенастроить (MAX-токен и «Переподключить VK ID») |
+| VK ID grant (`vk_user_tokens`) | при утечке БД/ключа, по запросу | «Отключить VK ID» (с `VK_ID_REVOKE_URL` отзывает grant) или отозвать доступ в кабинете VK ID → «Подключить VK ID» заново |
 | `ADMIN_TOKEN` | каждые 90 дней или при утечке | `openssl rand -hex 32` (не короче 32 символов) → `.env` → перезапустить `api` |
 | `MAX_BOT_TOKEN` | при утечке, по политике MAX | перевыпустить в кабинете MAX → обновить `.env` → перезапустить `worker` |
 | `POSTGRES_PASSWORD` | при утечке | сменить пароль в БД и `.env`, перезапустить `api`, `worker`, `migrate` |
@@ -82,7 +84,7 @@
 
 - [ ] `.env` с правами `600`, секреты не в git; GitHub PAT/токены не хранятся в remote URL.
 - [ ] Root-вход по паролю отключён, ключи ротированы.
-- [ ] Заданы `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN` (≥ 32 символов), `MEDIA_URL_SECRET`, `POSTGRES_PASSWORD`; при необходимости — `VK_GET_BY_ID_TOKEN`.
+- [ ] Заданы `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN` (≥ 32 символов), `SECRETS_KEY` (≥ 32 символов), `MEDIA_URL_SECRET`, `POSTGRES_PASSWORD`; при необходимости — `VK_GET_BY_ID_TOKEN`, `VK_ID_CLIENT_ID`, `VK_ID_REDIRECT_URI` (https), `VK_ID_REVOKE_URL`.
 - [ ] Проверены права `VK_ACCESS_TOKEN` на реальном сообществе (актуальная документация VK не подтверждает ключ сообщества для `wall.post`/`photos.*`/`wall.getById`).
 - [ ] `AUDIT`: `npm audit --omit=dev --audit-level=high` — 0 high; CI зелёный.
 - [ ] Обратный прокси настроен на HTTPS и `TRUST_PROXY=1`; порты БД и API доступны только с loopback.

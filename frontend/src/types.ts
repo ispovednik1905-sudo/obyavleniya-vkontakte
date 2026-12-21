@@ -125,12 +125,15 @@ export type VkIdStatus = {
   status: 'active' | 'reconnect_required' | 'disconnected' | string;
   vkUserId: string | null;
   scope: string;
+  missingScopes?: string[];
   expiresAt: string | null;
   updatedAt: string | null;
   redirectUri: string;
   scopes: string;
   clientId: string;
   serviceTokenConfigured: boolean;
+  clientSecretConfigured?: boolean;
+  revocationEnabled?: boolean;
 };
 
 export type Complaint = {

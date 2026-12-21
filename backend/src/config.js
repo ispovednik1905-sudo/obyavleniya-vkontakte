@@ -91,6 +91,40 @@ export function loadConfig(env = process.env) {
   const maxBotToken = optional(env, 'MAX_BOT_TOKEN');
   const maxPublishChatId = optional(env, 'MAX_PUBLISH_CHAT_ID', optional(env, 'PUBLISH_CHAT_ID'));
 
+  const secretsKey = optional(env, 'SECRETS_KEY');
+  if (isProduction && secretsKey.length < 32) {
+    throw new Error('SECRETS_KEY must contain at least 32 characters in production');
+  }
+
+  const vkIdClientId = optional(env, 'VK_ID_CLIENT_ID');
+  const vkIdClientSecret = optional(env, 'VK_ID_CLIENT_SECRET');
+  const vkIdServiceToken = optional(env, 'VK_ID_SERVICE_TOKEN');
+  const vkIdRedirectUri = optional(
+    env,
+    'VK_ID_REDIRECT_URI',
+    isProduction ? '' : 'http://localhost:3000/api/auth/vk/callback'
+  );
+  const vkIdAuthorizeUrl = optional(env, 'VK_ID_AUTHORIZE_URL', 'https://id.vk.ru/authorize');
+  const vkIdTokenUrl = optional(env, 'VK_ID_TOKEN_URL', 'https://id.vk.ru/oauth2/auth');
+  const vkIdRevokeUrl = optional(env, 'VK_ID_REVOKE_URL', '');
+  const vkIdScopes = optional(env, 'VK_ID_SCOPES', 'wall photos groups');
+  if (isProduction && vkIdClientId) {
+    if (!vkIdRedirectUri) {
+      throw new Error('VK_ID_REDIRECT_URI is required when VK_ID_CLIENT_ID is set in production');
+    }
+    if (!/^https:\/\//i.test(vkIdRedirectUri)) {
+      throw new Error('VK_ID_REDIRECT_URI must use https in production');
+    }
+    for (const [name, value] of [
+      ['VK_ID_AUTHORIZE_URL', vkIdAuthorizeUrl],
+      ['VK_ID_TOKEN_URL', vkIdTokenUrl],
+    ]) {
+      if (!/^https:\/\//i.test(value)) {
+        throw new Error(`${name} must use https in production`);
+      }
+    }
+  }
+
   return {
     nodeEnv,
     isProduction,
@@ -102,20 +136,15 @@ export function loadConfig(env = process.env) {
     vkAppSecret: optional(env, 'VK_APP_SECRET'),
     vkAccessToken: optional(env, 'VK_ACCESS_TOKEN'),
     vkGetByIdToken: optional(env, 'VK_GET_BY_ID_TOKEN'),
-    vkIdClientId: optional(env, 'VK_ID_CLIENT_ID'),
-    vkIdServiceToken: optional(
-      env,
-      'VK_ID_SERVICE_TOKEN',
-      optional(env, 'VK_ID_CLIENT_SECRET')
-    ),
-    vkIdRedirectUri: optional(
-      env,
-      'VK_ID_REDIRECT_URI',
-      'http://localhost:3000/api/auth/vk/callback'
-    ),
-    vkIdAuthorizeUrl: optional(env, 'VK_ID_AUTHORIZE_URL', 'https://id.vk.ru/authorize'),
-    vkIdTokenUrl: optional(env, 'VK_ID_TOKEN_URL', 'https://id.vk.ru/oauth2/auth'),
-    vkIdScopes: optional(env, 'VK_ID_SCOPES', 'wall photos groups'),
+    secretsKey,
+    vkIdClientId,
+    vkIdClientSecret,
+    vkIdServiceToken,
+    vkIdRedirectUri,
+    vkIdAuthorizeUrl,
+    vkIdTokenUrl,
+    vkIdRevokeUrl,
+    vkIdScopes,
     vkGroupId,
     vkApiVersion: optional(env, 'VK_API_VERSION', '5.199'),
     vkApiUrl: optional(env, 'VK_API_URL', 'https://api.vk.ru/method'),

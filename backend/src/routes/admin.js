@@ -104,8 +104,9 @@ export function registerAdminRoutes(app, ctx) {
 
   app.post('/api/admin/vk-id/start', async (request) => {
     const authInfo = await admin(request);
-    const result = await ctx.vkId.startAuth();
-    await logAction(authInfo, 'vk_id.oauth_started', 'vk_id', '1');
+    const initiatedBy = authInfo.vkUserId || (authInfo.via === 'token' ? 'admin-token' : '');
+    const result = await ctx.vkId.startAuth({ initiatedBy });
+    await logAction(authInfo, 'vk_id.oauth_started', 'vk_id', '1', { initiatedBy });
     return result;
   });
 

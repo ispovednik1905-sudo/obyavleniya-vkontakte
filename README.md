@@ -29,7 +29,7 @@ backend/   Fastify + PostgreSQL
   src/worker.js        воркер очереди, очистки медиа и retention
   src/settings.js      runtime-настройки админки (MAX-кросспост, автомодерация)
   src/vk-id.js         VK ID OAuth (PKCE, refresh) для пользовательского токена VK API
-  migrations/          нумерованные SQL-миграции (001–015)
+  migrations/          нумерованные SQL-миграции (001–016)
 ```
 
 `publish_queue` — источник истины для жизненного цикла публикаций. BullMQ/Redis не требуется.
@@ -78,7 +78,8 @@ npm run dev
 - `VK_APP_SECRET` — защищённый ключ приложения (проверка `sign`);
 - `VK_ACCESS_TOKEN` — ключ доступа VK API для `wall.*`, `photos.*`, `users.get`, `groups.isMember`;
 - `VK_GET_BY_ID_TOKEN` — необязательный отдельный ключ (service/user) для `wall.getById` при проверке `wall.delete`; если пусто, используется `VK_ACCESS_TOKEN`;
-- `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN`, `VK_ID_REDIRECT_URI`, `VK_ID_SCOPES` — OAuth-приложение VK ID Web (новый Standalone) для получения пользовательского токена с правами `wall`/`photos`; токен и refresh token хранятся зашифрованными в `vk_user_tokens`, обновляются автоматически; подключается в админке кнопкой «Подключить VK ID» (см. «VK ID OAuth»);
+- `VK_ID_CLIENT_ID`, `VK_ID_REDIRECT_URI`, `VK_ID_SCOPES`, опционально `VK_ID_CLIENT_SECRET`, `VK_ID_SERVICE_TOKEN`, `VK_ID_REVOKE_URL` — OAuth-приложение VK ID Web (новый Standalone) для получения пользовательского токена с правами `wall`/`photos`; поток OAuth 2.1 Authorization Code + PKCE (`S256`), токен и refresh token хранятся зашифрованными в `vk_user_tokens` (`SECRETS_KEY`), обновляются автоматически; подключается в админке кнопкой «Подключить VK ID» (см. «VK ID OAuth»);
+- `SECRETS_KEY` — ключ шифрования `vk_user_tokens` и `app_settings` (AES-256-GCM); в production обязателен (≥ 32 символов); ранее сохранённые значения без него расшифровываются через legacy-ключ `MEDIA_URL_SECRET`/`VK_APP_SECRET`;
 - `VK_GROUP_ID` — ID сообщества без минуса (куда публикуются объявления);
 - `VK_API_URL` — по умолчанию `https://api.vk.ru/method`, `VK_API_VERSION=5.199` (последняя версия в списке версий VK; в `api/api-requests` упомянута 5.131 — параметр настраиваемый);
 - `VK_API_MONTHLY_LIMIT` — лимит вызовов VK API в месяц для мониторинга (по умолчанию `10000` — лимит без верификации бизнес-профиля VK ID; после верификации — `100000000`);
@@ -99,12 +100,13 @@ npm run dev
 
 По ответу поддержки VK `wall.post`, `wall.delete`, `photos.getWallUploadServer` и `photos.saveWallPhoto` требуют **пользовательский токен**; Mini Apps для постинга не предназначены. Mini App `54980185` остаётся интерфейсом, а для публикации создаётся отдельное приложение:
 
-1. В `https://id.vk.ru/business/go` создайте/подтвердите профиль бизнеса и Web-приложение: базовый домен `kilocloud.online`, доверенный redirect URL `https://kilocloud.online/api/auth/vk/callback`, тип «конфиденциальное» (если обмен кода идёт на backend — нужен `service_token`).
+1. В `https://id.vk.ru/business/go` создайте/подтвердите профиль бизнеса и Web-приложение: базовый домен `kilocloud.online`, доверенный redirect URL `https://kilocloud.online/api/auth/vk/callback`, тип «публичное» (обмен кода идёт на backend с PKCE `S256`; `client_secret`/`service_token` не требуются). Для конфиденциального приложения задайте `VK_ID_CLIENT_SECRET` (передаётся как `client_secret`) и/или `VK_ID_SERVICE_TOKEN`.
 2. В «Доступы → Расширенные доступы» должны быть доступны `wall`, `photos` (и `groups` при необходимости). Если их нет — запросите доступ через `devsupport@corp.vk.com`.
-3. Заполните `VK_ID_CLIENT_ID`, `VK_ID_SERVICE_TOKEN`, `VK_ID_REDIRECT_URI`, `VK_ID_SCOPES` в `.env` и перезапустите `api`. `VK_ID_REDIRECT_URI` должен точно совпадать с redirect URL в кабинете VK ID.
+3. Заполните `VK_ID_CLIENT_ID`, `VK_ID_REDIRECT_URI`, `VK_ID_SCOPES`, `SECRETS_KEY` в `.env` и перезапустите `api`/`worker`. В production `VK_ID_REDIRECT_URI` обязателен и должен использовать `https`, точно совпадая с redirect URL в кабинете VK ID.
 4. Войдите в Mini App как администратор (VK ID из `admin_users`), откройте **Админка → Сводка → Настройки → «Публикация во ВКонтакте (VK ID OAuth)»** и нажмите **«Подключить VK ID»**. Авторизация откроется в новой вкладке браузера; войдите под аккаунтом администратора сообщества.
-5. После возврата на `/?vk_id=connected` токены сохранены. Access token живёт 1 час, refresh token — 180 дней; `worker`/`api` обновляют access token автоматически. При ошибке refresh подключение помечается `reconnect_required`, в журнале появляется `vk_id.refresh_failed` — нужно «Переподключить VK ID».
-6. Пока VK ID не подключён, публикация использует fallback `VK_ACCESS_TOKEN` (community-токен): текст в ВК может публиковаться, но `photos.getWallUploadServer` вернёт ошибку 27. После подключения VK ID публикация идёт с пользовательским токеном.
+5. После возврата на `/?vk_id=connected` токены сохранены; админка показывает выданные права и предупреждает, если не выданы `wall`/`photos`. Access token живёт 1 час, refresh token — 180 дней; `worker` обновляет access token под блокировкой строки (одновременный refresh не дублируется) и передаёт в refresh только фактически выданный `scope`. Сетевые ошибки/5xx/таймаут (10 с) — временные: подключение остаётся `active`, задача очереди повторяется. Только OAuth-ошибки (`invalid_grant`, `invalid_client`, `unauthorized_client`, `access_denied`, `invalid_scope` и т.п.) переводят подключение в `reconnect_required`, пишут `vk_id.refresh_failed` в журнал и требуют «Переподключить VK ID».
+6. Если VK ID настроен (`VK_ID_CLIENT_ID`), публикация и удаление **не подменяются** community-токеном: при неподключённом VK ID или `reconnect_required` задача завершается понятной постоянной ошибкой. Fallback на `VK_ACCESS_TOKEN` используется только когда VK ID не сконфигурирован.
+7. `state` одноразовый (атомарный `DELETE ... RETURNING`, TTL 10 мин) и хранит инициатора (`initiated_by`); callback различает `connected`/`denied`/`error` и пишет аудит `vk_id.connected`/`vk_id.authorization_denied`/`vk_id.callback_failed`. «Отключить VK ID» удаляет токены локально и, если задан `VK_ID_REVOKE_URL`, отзывает grant (RFC 7009).
 
 ### 5. Параметры запуска, подпись и hash
 
@@ -243,11 +245,11 @@ npm run db:migrate
 npm run db:migrate:dry
 ```
 
-Не сбрасывайте существующую схему деструктивно: добавляйте новые файлы `016_*.sql` и далее. `009_cleanup_legacy_columns.sql` можно отложить через `MIGRATE_SKIP_CLEANUP=true`. Миграция `012_backfill_sync_status.sql` только заполняет `sync_status` по `status` для старых строк (без destructive-операций), `013_vk_api_usage.sql` создаёт таблицу учёта месячных вызовов VK API `vk_api_usage_daily`, `014_app_settings.sql` — таблицу runtime-настроек админки `app_settings`, `015_vk_id_oauth.sql` — таблицы `vk_oauth_states` и `vk_user_tokens` (зашифрованные токены VK ID).
+Не сбрасывайте существующую схему деструктивно: добавляйте новые файлы `016_*.sql` и далее. `009_cleanup_legacy_columns.sql` можно отложить через `MIGRATE_SKIP_CLEANUP=true`. Миграция `012_backfill_sync_status.sql` только заполняет `sync_status` по `status` для старых строк (без destructive-операций), `013_vk_api_usage.sql` создаёт таблицу учёта месячных вызовов VK API `vk_api_usage_daily`, `014_app_settings.sql` — таблицу runtime-настроек админки `app_settings`, `015_vk_id_oauth.sql` — таблицы `vk_oauth_states` и `vk_user_tokens` (зашифрованные токены VK ID), `016_vk_id_state_binding.sql` — колонку `vk_oauth_states.initiated_by` (инициатор OAuth-потока).
 
 ## Безопасность
 
-- Секреты и токены — только в окружении; `.env` не коммитится. В production задайте `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN`, `MEDIA_URL_SECRET`, `POSTGRES_PASSWORD`; `VK_GET_BY_ID_TOKEN` и MAX-переменные опциональны.
+- Секреты и токены — только в окружении; `.env` не коммитится. В production задайте `VK_APP_SECRET`, `VK_ACCESS_TOKEN`, `ADMIN_TOKEN`, `SECRETS_KEY` (≥ 32 символов), `MEDIA_URL_SECRET`, `POSTGRES_PASSWORD`; `VK_GET_BY_ID_TOKEN`, `VK_ID_*` и MAX-переменные опциональны (при включённом VK ID — `VK_ID_REDIRECT_URI` с `https`).
 - Подпись параметров запуска VK проверяется на сервере по параметрам `vk_` с URL-кодированием значений (как в документации VK); клиентский `vk_user_id` не является доказательством личности.
 - CSP разрешает встраивание только на доменах VK (`vk.com`, `vk.ru`, `m.vk.ru`, `vk.me`, `vk-apps.com`).
 - Внешние API в тестах замоканы.

@@ -88,10 +88,48 @@ test('VK ID user token takes priority over VK_ACCESS_TOKEN fallback', async () =
   });
   assert.equal(fallback, 'community-token');
 
+  const disabledOauth = await resolveVkPublishToken({
+    vkId: { configured: false, getValidToken: async () => null },
+    config: { vkAccessToken: 'community-token' },
+  });
+  assert.equal(disabledOauth, 'community-token');
+
   const noOauth = await resolveVkPublishToken({
     config: { vkAccessToken: 'community-token' },
   });
   assert.equal(noOauth, 'community-token');
+});
+
+test('configured VK ID does not silently fall back to community token', async () => {
+  await assert.rejects(
+    () =>
+      resolveVkPublishToken({
+        vkId: {
+          configured: true,
+          getValidToken: async () => null,
+          getStatus: async () => ({ configured: true, connected: false, status: 'disconnected' }),
+        },
+        config: { vkAccessToken: 'community-token' },
+      }),
+    (error) => error.permanent === true && /not connected/.test(error.message)
+  );
+
+  await assert.rejects(
+    () =>
+      resolveVkPublishToken({
+        vkId: {
+          configured: true,
+          getValidToken: async () => {
+            const error = new Error('VK ID connection requires reconnect');
+            error.permanent = true;
+            error.code = 'vk_id_reconnect_required';
+            throw error;
+          },
+        },
+        config: { vkAccessToken: 'community-token' },
+      }),
+    (error) => error.permanent === true && error.code === 'vk_id_reconnect_required'
+  );
 });
 
 test('buildVkPostText highlights title and fields with emoji labels', () => {

@@ -7,9 +7,31 @@ export const SETTING_KEYS = {
   maxPublishChatId: 'max_publish_chat_id',
 };
 
-function secretKey(config) {
-  const source = config?.mediaUrlSecret || config?.vkAppSecret || 'local-dev-settings';
+function deriveKey(source) {
   return crypto.createHash('sha256').update(`app-settings:${source}`).digest();
+}
+
+function legacySecretSource(config) {
+  return config?.mediaUrlSecret || config?.vkAppSecret || 'local-dev-settings';
+}
+
+function secretKey(config) {
+  return deriveKey(config?.secretsKey || legacySecretSource(config));
+}
+
+function decryptWithKey(raw, key) {
+  const parts = raw.split(':');
+  if (parts.length !== 4) return null;
+  try {
+    const iv = Buffer.from(parts[1], 'base64url');
+    const tag = Buffer.from(parts[2], 'base64url');
+    const data = Buffer.from(parts[3], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
 }
 
 export function encryptSecret(value, config) {
@@ -23,18 +45,13 @@ export function encryptSecret(value, config) {
 export function decryptSecret(raw, config) {
   if (typeof raw !== 'string') return '';
   if (!raw.startsWith('enc:')) return raw;
-  const parts = raw.split(':');
-  if (parts.length !== 4) return '';
-  try {
-    const iv = Buffer.from(parts[1], 'base64url');
-    const tag = Buffer.from(parts[2], 'base64url');
-    const data = Buffer.from(parts[3], 'base64url');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', secretKey(config), iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
-  } catch {
-    return '';
+  const primary = decryptWithKey(raw, secretKey(config));
+  if (primary !== null) return primary;
+  if (config?.secretsKey) {
+    const legacy = decryptWithKey(raw, deriveKey(legacySecretSource(config)));
+    if (legacy !== null) return legacy;
   }
+  return '';
 }
 
 async function readSettingRaw(db, key) {

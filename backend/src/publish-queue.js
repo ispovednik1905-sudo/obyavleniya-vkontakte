@@ -29,13 +29,26 @@ function isGuidWindowExceeded(job, now = Date.now()) {
 }
 
 export async function resolveVkPublishToken(ctx) {
-  try {
-    if (ctx.vkId && typeof ctx.vkId.getValidToken === 'function') {
-      const token = await ctx.vkId.getValidToken();
+  const vkId = ctx.vkId;
+  if (vkId && typeof vkId.getValidToken === 'function' && vkId.configured !== false) {
+    if (vkId.configured === true) {
+      const token = await vkId.getValidToken();
       if (token) return token;
+      const status = typeof vkId.getStatus === 'function' ? await vkId.getStatus() : null;
+      if (status?.configured) {
+        if (status.connected || status.status === 'reconnect_required') {
+          throw permanentFailure('VK ID connection requires reconnect in the admin panel');
+        }
+        throw permanentFailure('VK ID is not connected; connect VK ID in the admin panel');
+      }
+      return '';
     }
-  } catch {
-    // Fall back to the configured token.
+    try {
+      const token = await vkId.getValidToken();
+      if (token) return token;
+    } catch (error) {
+      throw permanentFailure(String(error?.message || error));
+    }
   }
   return ctx.config.vkAccessToken || '';
 }

@@ -16,6 +16,7 @@ const production = {
   VK_MINI_APP_URL: 'https://vk.com/app123456',
   ADMIN_TOKEN: 'admin-token-with-at-least-32-characters',
   CORS_ORIGINS: 'https://example.com',
+  SECRETS_KEY: 'secrets-key-with-at-least-32-characters',
 };
 
 test('NODE_ENV is mandatory', () => {
@@ -36,6 +37,66 @@ test('production requires VK and admin configuration', () => {
     () => loadConfig({ ...production, ADMIN_TOKEN: 'short' }),
     /ADMIN_TOKEN must contain at least 32 characters/
   );
+});
+
+test('production requires a strong SECRETS_KEY', () => {
+  const { SECRETS_KEY, ...withoutSecretsKey } = production;
+  assert.throws(
+    () => loadConfig(withoutSecretsKey),
+    /SECRETS_KEY must contain at least 32 characters/
+  );
+  assert.throws(
+    () => loadConfig({ ...production, SECRETS_KEY: 'short' }),
+    /SECRETS_KEY must contain at least 32 characters/
+  );
+  assert.equal(loadConfig(production).secretsKey, SECRETS_KEY);
+});
+
+test('production VK ID OAuth requires an https redirect URI', () => {
+  const prodVkId = {
+    ...production,
+    VK_ID_CLIENT_ID: '54982771',
+    VK_ID_REDIRECT_URI: 'https://kilocloud.online/api/auth/vk/callback',
+  };
+  const config = loadConfig(prodVkId);
+  assert.equal(config.vkIdClientId, '54982771');
+  assert.equal(config.vkIdRedirectUri, 'https://kilocloud.online/api/auth/vk/callback');
+  assert.equal(config.vkIdServiceToken, '');
+  assert.equal(config.vkIdClientSecret, '');
+
+  const withoutRedirect = { ...prodVkId };
+  delete withoutRedirect.VK_ID_REDIRECT_URI;
+  assert.throws(
+    () => loadConfig(withoutRedirect),
+    /VK_ID_REDIRECT_URI is required when VK_ID_CLIENT_ID is set in production/
+  );
+  assert.throws(
+    () => loadConfig({ ...prodVkId, VK_ID_REDIRECT_URI: 'http://kilocloud.online/api/auth/vk/callback' }),
+    /VK_ID_REDIRECT_URI must use https in production/
+  );
+  assert.throws(
+    () => loadConfig({ ...prodVkId, VK_ID_TOKEN_URL: 'http://id.vk.ru/oauth2/auth' }),
+    /VK_ID_TOKEN_URL must use https in production/
+  );
+});
+
+test('VK_ID_CLIENT_SECRET is not aliased to service token', () => {
+  const config = loadConfig({
+    ...base,
+    NODE_ENV: 'test',
+    VK_ID_CLIENT_ID: '777',
+    VK_ID_CLIENT_SECRET: 'client-secret',
+    VK_ID_SERVICE_TOKEN: 'service-token',
+  });
+  assert.equal(config.vkIdClientSecret, 'client-secret');
+  assert.equal(config.vkIdServiceToken, 'service-token');
+  const onlySecret = loadConfig({
+    ...base,
+    NODE_ENV: 'test',
+    VK_ID_CLIENT_SECRET: 'client-secret-only',
+  });
+  assert.equal(onlySecret.vkIdClientSecret, 'client-secret-only');
+  assert.equal(onlySecret.vkIdServiceToken, '');
 });
 
 test('ALLOW_DEV_AUTH is forbidden in production', () => {
@@ -65,9 +126,12 @@ test('development config gets sane defaults', () => {
   assert.equal(config.vkGetByIdToken, '');
   assert.equal(config.autoModerationEnabled, true);
   assert.equal(config.vkIdClientId, '');
+  assert.equal(config.vkIdClientSecret, '');
+  assert.equal(config.vkIdServiceToken, '');
   assert.equal(config.vkIdRedirectUri, 'http://localhost:3000/api/auth/vk/callback');
   assert.equal(config.vkIdAuthorizeUrl, 'https://id.vk.ru/authorize');
   assert.equal(config.vkIdTokenUrl, 'https://id.vk.ru/oauth2/auth');
+  assert.equal(config.vkIdRevokeUrl, '');
   assert.equal(config.vkIdScopes, 'wall photos groups');
   assert.equal('maxAlertChatId' in config, false);
 });

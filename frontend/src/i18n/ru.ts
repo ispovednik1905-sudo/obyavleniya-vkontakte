@@ -171,7 +171,14 @@ export const ru: Record<string, string> = {
   'admin.vkId.openLink': 'Если окно не открылось, перейдите по ссылке:',
   'admin.vkId.openLinkButton': 'Открыть страницу авторизации VK ID',
   'admin.vkId.notConfigured':
-    'VK ID OAuth не настроен: добавьте VK_ID_CLIENT_ID, VK_ID_SERVICE_TOKEN, VK_ID_REDIRECT_URI и VK_ID_SCOPES в .env на сервере и перезапустите api.',
+    'VK ID OAuth не настроен: добавьте VK_ID_CLIENT_ID и VK_ID_REDIRECT_URI в .env на сервере и перезапустите api.',
+  'admin.vkId.callbackConnected': 'VK ID подключён. Токены сохранены на сервере.',
+  'admin.vkId.callbackDenied':
+    'Доступ к VK ID не предоставлен. Попробуйте подключить снова и подтвердите права.',
+  'admin.vkId.callbackError':
+    'Не удалось подключить VK ID. Проверьте журнал действий и повторите попытку.',
+  'admin.vkId.missingScopes':
+    'Не выданы обязательные права: {scopes}. Публикация с фото может не работать — запросите права в VK ID или devsupport.',
   'admin.vkId.help':
     'Подключите VK ID пользователя-администратора сообщества: это даст пользовательский токен с правами wall/photos для публикации объявлений и фото. Ссылка открывается в новой вкладке браузера; после входа VK ID перенаправит на callback и сохранит токены на сервере.',
   'admin.vkId.connectStarted':
