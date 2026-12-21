@@ -140,6 +140,10 @@ export const DEMO_PUBLIC_CONFIG: PublicConfig = {
   categoriesVersion: 'demo',
   vkAppId: null,
   maxCrosspostEnabled: false,
+  requireGroupMembership: false,
+  vkGroupId: null,
+  vkGroupName: '',
+  vkGroupUrl: '',
 };
 
 export const DEMO_SELLER: Seller = {

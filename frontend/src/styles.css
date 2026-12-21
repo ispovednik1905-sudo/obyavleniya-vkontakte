@@ -191,6 +191,25 @@ button:active { transform: translateY(1px); }
 }
 .link-button:hover { text-decoration: underline; }
 .muted { color: var(--muted); }
+.subscription-gate {
+  max-width: 460px;
+  margin: 32px auto;
+  padding: 20px;
+  text-align: center;
+}
+
+.subscription-gate__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+  margin: 16px 0;
+}
+
+.subscription-gate a {
+  word-break: break-word;
+}
+
 .error { color: var(--error); }
 .success { color: var(--success); }
 .error-panel { padding: 24px; text-align: center; }

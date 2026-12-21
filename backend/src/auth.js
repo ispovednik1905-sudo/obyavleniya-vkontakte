@@ -285,20 +285,33 @@ export function createAuthService({ pool, config, vk, now = Date.now }) {
     return { role, via: 'vk', vkUserId: result.user.id };
   }
 
-  async function requireGroupMembership(request, vkUser) {
-    if (!config.vkRequireMembership) return true;
-    if (!config.vkGroupId) return false;
+  async function getGroupMembership(request, vkUser, { force = false } = {}) {
+    const required = Boolean(config.vkRequireMembership);
+    const groupId = config.vkGroupId || null;
+    if (!required) return { required: false, isMember: true, groupId, checkFailed: false };
+    if (!config.vkGroupId) return { required: true, isMember: false, groupId: null, checkFailed: true };
     const cacheKey = `${config.vkGroupId}:${vkUser.id}`;
-    const cached = membership.get(cacheKey);
-    if (cached && cached.expiresAt > now()) return cached.value;
-let isMember;
-    try {
-      isMember = await vk.groupsIsMember(config.vkGroupId, vkUser.id, config.vkAccessToken);
-    } catch {
-      isMember = false;
+    if (!force) {
+      const cached = membership.get(cacheKey);
+      if (cached && cached.expiresAt > now()) {
+        return { required: true, isMember: cached.value, groupId, checkFailed: false };
+      }
     }
-    membership.set(cacheKey, { value: isMember, expiresAt: now() + 30 * 60_000 });
-    return isMember;
+    let isMember = false;
+    let checkFailed = false;
+    try {
+      const token = config.vkAccessToken || config.vkGetByIdToken;
+      isMember = Boolean(await vk.groupsIsMember(config.vkGroupId, vkUser.id, token));
+    } catch {
+      checkFailed = true;
+    }
+    if (checkFailed) membership.delete(cacheKey);
+    else membership.set(cacheKey, { value: isMember, expiresAt: now() + 30 * 60_000 });
+    return { required: true, isMember, groupId, checkFailed };
+  }
+
+  async function requireGroupMembership(request, vkUser, options = {}) {
+    return (await getGroupMembership(request, vkUser, options)).isMember;
   }
 
   return {
@@ -309,6 +322,7 @@ let isMember;
     currentRole,
     isAdminToken,
     verify,
+    getGroupMembership,
     requireGroupMembership,
     roleFor,
   };

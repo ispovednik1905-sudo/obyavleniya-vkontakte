@@ -19,6 +19,7 @@ import type {
   ListingDetail,
   ListingStatus,
   Me,
+  MembershipStatus,
   ModerationRule,
   PaginatedListings,
   PublicConfig,
@@ -101,9 +102,18 @@ export async function getMe(): Promise<Me> {
         photo_url: DEMO_SELLER.photo_url,
       },
       role: null,
+      membership: { required: false, isMember: true, groupId: null },
     };
   }
   return request<Me>('/me', { headers: authHeaders() });
+}
+
+export async function checkMembership(): Promise<MembershipStatus> {
+  if (DEMO_MODE) return { required: false, isMember: true, groupId: null };
+  return request<MembershipStatus>('/me/membership', {
+    method: 'POST',
+    headers: authHeaders(),
+  });
 }
 
 export async function getCategories(): Promise<Category[]> {

@@ -81,12 +81,28 @@ export function registerPublicRoutes(app, ctx) {
       categoriesVersion: version,
       vkAppId: config.vkAppId,
       maxCrosspostEnabled: await getEffectiveMaxCrosspostEnabled(pool, config),
+      requireGroupMembership: Boolean(config.vkRequireMembership),
+      vkGroupId: config.vkGroupId || null,
+      vkGroupName: config.vkGroupName || '',
+      vkGroupUrl: config.vkGroupUrl || '',
     };
   });
+
+  function membershipPayload(membership) {
+    return {
+      required: Boolean(membership.required),
+      isMember: Boolean(membership.isMember),
+      checkFailed: Boolean(membership.checkFailed),
+      groupId: membership.groupId || null,
+      groupName: config.vkGroupName || '',
+      groupUrl: config.vkGroupUrl || '',
+    };
+  }
 
   app.get('/api/me', async (request) => {
     const { vkUser } = await auth.requireUser(request);
     const role = await auth.roleFor(vkUser.id);
+    const membership = await auth.getGroupMembership(request, vkUser);
     return {
       user: {
         id: vkUser.id,
@@ -96,7 +112,14 @@ export function registerPublicRoutes(app, ctx) {
         photo_url: vkUser.photo_url || null,
       },
       role,
+      membership: membershipPayload(membership),
     };
+  });
+
+  app.post('/api/me/membership', async (request) => {
+    const { vkUser } = await auth.requireUser(request);
+    const membership = await auth.getGroupMembership(request, vkUser, { force: true });
+    return membershipPayload(membership);
   });
 
   app.get('/api/categories', async () => loadPublicCategories(pool));

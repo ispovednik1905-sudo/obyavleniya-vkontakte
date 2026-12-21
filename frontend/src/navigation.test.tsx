@@ -54,12 +54,16 @@ describe('hash navigation', () => {
     expect(readProfileUserId()).toBeUndefined();
   });
 
-  it('opens the admin tab when returning from VK ID OAuth', () => {
+  it('opens the admin tab when returning from VK ID OAuth and create tab by default', () => {
     window.history.replaceState({}, '', '/?vk_id=connected');
     expect(initialTab()).toBe('admin');
     window.history.replaceState({}, '', '/?vk_id=denied');
     expect(initialTab()).toBe('admin');
     window.history.replaceState({}, '', '/');
-    expect(initialTab()).toBe('search');
+    expect(initialTab()).toBe('create');
+    window.history.replaceState({}, '', '/#user=42');
+    expect(initialTab()).toBe('profile');
+    window.history.replaceState({}, '', '/?vk_user_id=42&sign=abc');
+    expect(initialTab()).toBe('create');
   });
 });

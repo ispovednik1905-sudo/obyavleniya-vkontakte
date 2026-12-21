@@ -47,6 +47,7 @@
 ## 4. Аутентификация и доступ
 
 - Параметры запуска VK (`vk_user_id`, `vk_app_id`, `vk_ts`, `sign`) проверяются на сервере: HMAC-SHA256, срок жизни (`VK_LAUNCH_MAX_AGE_SECONDS`, по умолчанию 6 ч), `vk_app_id`. Клиентский `vk_user_id` без подписи не принимается.
+- При `VK_REQUIRE_GROUP_MEMBERSHIP=true` членство в сообществе проверяется на сервере через `groups.isMember` (кеш 30 мин на пользователя; принудительная проверка `POST /api/me/membership` кеш обходит и не кеширует ошибки VK API). Фронтенд-экран подписки — только UX; доступ к действиям ограничивают серверные `preValidation` (`403 auth.group_membership`). Администраторы/модераторы не блокируются.
 - Фронтенд замораживает исходные launch params при старте и передаёт их только в заголовке `X-VK-Launch-Params`; навигация внутри приложения использует hash (`#listing=`, `#user=`) и не меняет query string.
 - Публичные запросы `/api/media/:assetId` отдают только фото объявлений `status='published' AND moderation_status='approved'`. Для владельца и модерации выдаются подписанные URL (HMAC-SHA256, `exp` + `sig`, TTL 1 ч); запросы к медиа не создают записей в БД.
 - Rate limit: pre-auth IP-лимитер на `REQUESTS_PER_MINUTE` (исключения `/api/health`, `/api/ready`) и маршрутные лимиты по ключу `platform:userId`.

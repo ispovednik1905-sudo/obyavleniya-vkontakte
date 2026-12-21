@@ -77,6 +77,12 @@ export function loadConfig(env = process.env) {
 
   const vkAppId = parseInteger(env, 'VK_APP_ID', { min: 1, max: 9_999_999_999, fallback: null });
   const vkGroupId = parseInteger(env, 'VK_GROUP_ID', { min: 1, max: 9_999_999_999, fallback: null });
+  const vkGroupName = optional(env, 'VK_GROUP_NAME', 'bazar_krasnoyarsk');
+  const vkGroupUrl = optional(
+    env,
+    'VK_GROUP_URL',
+    vkGroupId ? `https://vk.com/club${vkGroupId}` : ''
+  );
   const vkMiniAppUrl = optional(
     env,
     'VK_MINI_APP_URL',
@@ -144,6 +150,8 @@ export function loadConfig(env = process.env) {
     vkIdRevokeUrl,
     vkIdScopes,
     vkGroupId,
+    vkGroupName,
+    vkGroupUrl,
     vkApiVersion: optional(env, 'VK_API_VERSION', '5.199'),
     vkApiUrl: optional(env, 'VK_API_URL', 'https://api.vk.ru/method'),
     vkApiMonthlyLimit: parseInteger(env, 'VK_API_MONTHLY_LIMIT', {

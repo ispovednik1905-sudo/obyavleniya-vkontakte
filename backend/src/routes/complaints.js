@@ -7,6 +7,9 @@ export function registerComplaintRoutes(app, ctx) {
 
   async function requireVkUser(request) {
     const info = await auth.requireUser(request);
+    if (!(await auth.requireGroupMembership(request, info.vkUser))) {
+      throw appErrors.groupMembershipRequired();
+    }
     request.authInfo = info;
     request.platform = 'vk';
     request.userId = info.vkUser.id;

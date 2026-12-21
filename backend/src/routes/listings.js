@@ -24,6 +24,9 @@ export function registerListingRoutes(app, ctx) {
 
   async function requireVkUser(request) {
     const info = await auth.requireUser(request);
+    if (!(await auth.requireGroupMembership(request, info.vkUser))) {
+      throw appErrors.groupMembershipRequired();
+    }
     request.authInfo = info;
     request.platform = 'vk';
     request.userId = info.vkUser.id;
@@ -70,10 +73,6 @@ export function registerListingRoutes(app, ctx) {
     },
     async (request, reply) => {
       const { vkUser } = request.authInfo;
-      if (!(await auth.requireGroupMembership(request, vkUser))) {
-        throw appErrors.groupMembershipRequired();
-      }
-
       const body = request.body;
       const title = String(body.title).trim();
       const description = String(body.description).trim();

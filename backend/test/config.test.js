@@ -131,6 +131,8 @@ test('development config gets sane defaults', () => {
   assert.equal(config.vkIdTokenUrl, 'https://id.vk.ru/oauth2/auth');
   assert.equal(config.vkIdRevokeUrl, 'https://id.vk.ru/oauth2/revoke');
   assert.equal(config.vkIdScopes, 'wall photos groups');
+  assert.equal(config.vkGroupName, 'bazar_krasnoyarsk');
+  assert.equal(config.vkGroupUrl, '');
   assert.equal('maxAlertChatId' in config, false);
 });
 
@@ -192,4 +194,21 @@ test('quota overrides are validated', () => {
 test('VK mini app URL is derived from the app id when omitted', () => {
   const config = loadConfig({ ...base, NODE_ENV: 'test', VK_APP_ID: '555' });
   assert.equal(config.vkMiniAppUrl, 'https://vk.ru/app555');
+});
+
+test('VK community name and URL are derived from VK_GROUP_ID with env overrides', () => {
+  const config = loadConfig({ ...base, NODE_ENV: 'test', VK_GROUP_ID: '240920529' });
+  assert.equal(config.vkGroupName, 'bazar_krasnoyarsk');
+  assert.equal(config.vkGroupUrl, 'https://vk.com/club240920529');
+  const override = loadConfig({
+    ...base,
+    NODE_ENV: 'test',
+    VK_GROUP_ID: '240920529',
+    VK_GROUP_NAME: 'custom',
+    VK_GROUP_URL: 'https://vk.com/custom',
+    VK_REQUIRE_GROUP_MEMBERSHIP: 'true',
+  });
+  assert.equal(override.vkGroupName, 'custom');
+  assert.equal(override.vkGroupUrl, 'https://vk.com/custom');
+  assert.equal(override.vkRequireMembership, true);
 });

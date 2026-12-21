@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { DEMO_MODE } from './api';
+import { DEMO_MODE, getMe } from './api';
 import { t } from './i18n/ru';
 import SearchPage from './pages/SearchPage';
 import CreatePage from './pages/CreatePage';
@@ -7,6 +7,8 @@ import ProfilePage from './pages/ProfilePage';
 import AdminPage from './pages/AdminPage';
 import ListingDetailPage from './pages/ListingDetailPage';
 import PrivacyPage from './pages/PrivacyPage';
+import SubscriptionGate from './components/SubscriptionGate';
+import type { MembershipStatus } from './types';
 import { onVkFragmentChange } from './vk';
 
 type Tab = 'search' | 'create' | 'profile' | 'admin';
@@ -62,7 +64,7 @@ export function initialTab(): Tab {
     const params = new URLSearchParams(window.location.search);
     if (params.has('vk_id')) return 'admin';
   }
-  return readProfileUserId() ? 'profile' : 'search';
+  return readProfileUserId() ? 'profile' : 'create';
 }
 
 export default function App() {
@@ -73,6 +75,29 @@ export default function App() {
     readProfileUserId()
   );
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [access, setAccess] = useState<'checking' | 'allowed' | 'blocked'>(
+    demoMode ? 'allowed' : 'checking'
+  );
+  const [membership, setMembership] = useState<MembershipStatus | null>(null);
+
+  useEffect(() => {
+    if (demoMode) return;
+    let cancelled = false;
+    getMe()
+      .then((me) => {
+        if (cancelled) return;
+        const info = me.membership || null;
+        setMembership(info);
+        const staff = me.role === 'admin' || me.role === 'moderator';
+        setAccess(info?.required && !info.isMember && !staff ? 'blocked' : 'allowed');
+      })
+      .catch(() => {
+        if (!cancelled) setAccess('allowed');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demoMode]);
 
   useEffect(() => {
     const sync = () => {
@@ -133,6 +158,26 @@ export default function App() {
     setTab('profile');
     openSellerHash(sellerId);
   }, []);
+
+  if (access === 'checking') {
+    return (
+      <div className="app">
+        <main>
+          <p className="muted">{t('membership.loading')}</p>
+        </main>
+      </div>
+    );
+  }
+
+  if (access === 'blocked' && membership) {
+    return (
+      <div className="app">
+        <main>
+          <SubscriptionGate membership={membership} onMember={() => setAccess('allowed')} />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="app">

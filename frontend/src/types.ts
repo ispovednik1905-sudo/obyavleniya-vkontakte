@@ -60,6 +60,19 @@ export type PublicConfig = {
   categoriesVersion: string;
   vkAppId: number | null;
   maxCrosspostEnabled: boolean;
+  requireGroupMembership?: boolean;
+  vkGroupId?: number | null;
+  vkGroupName?: string;
+  vkGroupUrl?: string;
+};
+
+export type MembershipStatus = {
+  required: boolean;
+  isMember: boolean;
+  checkFailed?: boolean;
+  groupId: number | null;
+  groupName?: string;
+  groupUrl?: string;
 };
 
 export type PaginatedListings = {
@@ -78,6 +91,7 @@ export type Me = {
     photo_url: string | null;
   };
   role: AdminRole;
+  membership?: MembershipStatus;
 };
 
 export type AdminRole = 'admin' | 'moderator' | null;

@@ -135,6 +135,17 @@ export async function initVkTheme(): Promise<() => void> {
 
 let profilePromise: Promise<VkUserInfo | null> | null = null;
 
+export async function joinVkGroup(groupId: number): Promise<boolean> {
+  try {
+    const result = (await bridge.send('VKWebAppJoinGroup', { group_id: groupId })) as {
+      result?: boolean;
+    } | null;
+    return result?.result !== false;
+  } catch {
+    return false;
+  }
+}
+
 export function getVkUserInfo(): Promise<VkUserInfo | null> {
   if (!profilePromise) {
     profilePromise = bridge
