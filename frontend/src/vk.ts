@@ -135,6 +135,18 @@ export async function initVkTheme(): Promise<() => void> {
 
 let profilePromise: Promise<VkUserInfo | null> | null = null;
 
+export async function closeVkMiniApp(): Promise<boolean> {
+  try {
+    await Promise.race([
+      bridge.send('VKWebAppClose', { status: 'success' }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 1500)),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function joinVkGroup(groupId: number): Promise<boolean> {
   try {
     const result = (await bridge.send('VKWebAppJoinGroup', { group_id: groupId })) as {

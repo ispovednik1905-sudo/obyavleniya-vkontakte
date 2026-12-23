@@ -10,6 +10,8 @@ export const ru: Record<string, string> = {
   'nav.chats': 'Чаты',
   'nav.profile': 'Профиль',
   'nav.admin': 'Админка',
+  'nav.back': 'Назад',
+  'nav.toGroup': 'Вернуться в группу',
 
   'chats.title': 'Чаты',
   'chats.empty': 'Диалогов пока нет. Напишите продавцу из объявления или профиля.',

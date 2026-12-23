@@ -103,8 +103,8 @@ main {
   position: sticky;
   top: calc(8px + env(safe-area-inset-top));
   z-index: 5;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   max-width: 744px;
   width: calc(100% - 24px);
@@ -115,19 +115,25 @@ main {
   background: var(--nav-bg);
   box-shadow: 0 6px 20px var(--shadow);
   backdrop-filter: blur(12px);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
 }
+.top-nav::-webkit-scrollbar { display: none; }
 .top-nav button {
-  min-width: 0;
-  min-height: 44px;
+  flex: 1 1 0;
+  min-width: 96px;
+  min-height: 48px;
   border: 1px solid transparent;
   border-radius: 12px;
   background: var(--surface-muted);
   color: var(--muted);
-  padding: 8px 6px;
-  font-size: 13px;
+  padding: 10px 8px;
+  font-size: 14px;
   font-weight: 650;
   line-height: 1.2;
   transition: background-color .15s ease, box-shadow .15s ease;
+  white-space: nowrap;
 }
 .top-nav button:hover { background: var(--hover); }
 .top-nav button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -135,7 +141,21 @@ main {
   border-color: var(--accent);
   background: linear-gradient(135deg, var(--accent), var(--accent-strong));
   color: white;
-  box-shadow: 0 4px 10px rgb(22 140 230 / 26%);
+  box-shadow: 0 3px 8px rgb(22 140 230 / 20%);
+}
+
+.app-toolbar {
+  display: flex;
+  gap: 8px;
+  max-width: 744px;
+  width: calc(100% - 24px);
+  margin: 8px auto 0;
+  padding: 0 2px;
+}
+.app-toolbar button {
+  flex: 1 1 0;
+  min-height: 44px;
+  font-size: 14px;
 }
 
 .demo-notice {
@@ -450,9 +470,42 @@ button:active { transform: translateY(1px); }
   .category-row code { grid-column: 1 / -1; }
   .category-row.child { margin-left: 0; }
 }
+@media (max-width: 768px) {
+  .top-nav {
+    gap: 8px;
+    padding: 8px;
+    border-radius: 16px;
+    flex-wrap: wrap;
+    overflow-x: auto;
+  }
+  .top-nav button {
+    flex: 1 1 calc(50% - 8px);
+    min-width: 120px;
+    min-height: 56px;
+    padding: 12px 10px;
+    font-size: 16px;
+    border-radius: 14px;
+  }
+  .app-toolbar {
+    gap: 8px;
+    padding: 0;
+  }
+  .app-toolbar button {
+    min-height: 48px;
+    font-size: 15px;
+    padding: 10px 12px;
+  }
+}
+
 @media (max-width: 520px) {
-  .top-nav { gap: 4px; padding: 6px; }
-  .top-nav button { min-height: 46px; padding: 6px 3px; font-size: 11px; }
+  .top-nav { gap: 6px; padding: 6px; }
+  .top-nav button {
+    flex: 1 1 calc(50% - 6px);
+    min-width: 112px;
+    min-height: 54px;
+    padding: 10px 8px;
+    font-size: 15px;
+  }
   main { padding: 16px 12px 40px; padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
   .listing-card { grid-template-columns: 80px 1fr; }
   .listing-photo, .skeleton-photo { width: 80px; height: 80px; }

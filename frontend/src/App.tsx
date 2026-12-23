@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
-import { DEMO_MODE, createChat, getChatUnreadCount, getMe } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  DEMO_MODE,
+  createChat,
+  getChatUnreadCount,
+  getMe,
+  getPublicConfig,
+} from './api';
 import { localizeError, t } from './i18n/ru';
 import SearchPage from './pages/SearchPage';
 import CreatePage from './pages/CreatePage';
@@ -11,10 +17,18 @@ import ChatsPage from './pages/ChatsPage';
 import ChatPage from './pages/ChatPage';
 import SubscriptionGate from './components/SubscriptionGate';
 import { useToast } from './components/Toast';
-import type { Listing, MembershipStatus } from './types';
-import { onVkFragmentChange } from './vk';
+import type { AdminRole, Listing, MembershipStatus } from './types';
+import { closeVkMiniApp, onVkFragmentChange } from './vk';
 
 type Tab = 'search' | 'create' | 'chats' | 'profile' | 'admin';
+
+type ViewSnapshot = {
+  tab: Tab;
+  detailId: number | null;
+  profileUserId?: string;
+  activeChatId: number | null;
+  privacyOpen: boolean;
+};
 
 function readHashParams(): URLSearchParams {
   if (typeof window === 'undefined') return new URLSearchParams();
@@ -81,10 +95,40 @@ export default function App() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [activeChatId, setActiveChatId] = useState<number | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [role, setRole] = useState<AdminRole>(null);
+  const [groupUrl, setGroupUrl] = useState('');
   const [access, setAccess] = useState<'checking' | 'allowed' | 'blocked'>(
     demoMode ? 'allowed' : 'checking'
   );
   const [membership, setMembership] = useState<MembershipStatus | null>(null);
+
+  const viewRef = useRef<ViewSnapshot>({
+    tab,
+    detailId,
+    profileUserId,
+    activeChatId,
+    privacyOpen,
+  });
+  viewRef.current = { tab, detailId, profileUserId, activeChatId, privacyOpen };
+  const historyRef = useRef<ViewSnapshot[]>([]);
+
+  const rememberView = useCallback(() => {
+    const current = viewRef.current;
+    const history = historyRef.current;
+    const last = history[history.length - 1];
+    if (
+      last &&
+      last.tab === current.tab &&
+      last.detailId === current.detailId &&
+      last.profileUserId === current.profileUserId &&
+      last.activeChatId === current.activeChatId &&
+      last.privacyOpen === current.privacyOpen
+    ) {
+      return;
+    }
+    history.push({ ...current });
+    if (history.length > 50) history.shift();
+  }, []);
 
   useEffect(() => {
     if (demoMode) return;
@@ -94,12 +138,18 @@ export default function App() {
         if (cancelled) return;
         const info = me.membership || null;
         setMembership(info);
+        setRole(me.role || null);
         const staff = me.role === 'admin' || me.role === 'moderator';
         setAccess(info?.required && !info.isMember && !staff ? 'blocked' : 'allowed');
       })
       .catch(() => {
         if (!cancelled) setAccess('allowed');
       });
+    getPublicConfig()
+      .then((config) => {
+        if (!cancelled) setGroupUrl(config.vkGroupUrl || '');
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
@@ -156,53 +206,118 @@ export default function App() {
     };
   }, []);
 
-  const navigate = useCallback((next: Tab) => {
-    setDetailId(null);
-    setActiveChatId(null);
-    setPrivacyOpen(false);
-    if (next !== 'profile') setProfileUserId(undefined);
-    setTab(next);
+  const applyView = useCallback((view: ViewSnapshot) => {
+    setTab(view.tab);
+    setDetailId(view.detailId);
+    setProfileUserId(view.profileUserId);
+    setActiveChatId(view.activeChatId);
+    setPrivacyOpen(view.privacyOpen);
     writeHash((params) => {
       params.delete('listing');
-      if (next !== 'profile') params.delete('user');
+      params.delete('user');
+      if (view.detailId) params.set('listing', String(view.detailId));
+      if (view.tab === 'profile' && view.profileUserId) params.set('user', view.profileUserId);
     }, 'replace');
   }, []);
 
-  const openListing = useCallback((id: number) => {
-    setActiveChatId(null);
-    setDetailId(id);
-    openListingHash(id);
-  }, []);
+  const navigate = useCallback(
+    (next: Tab) => {
+      rememberView();
+      setDetailId(null);
+      setActiveChatId(null);
+      setPrivacyOpen(false);
+      if (next !== 'profile') setProfileUserId(undefined);
+      setTab(next);
+      writeHash((params) => {
+        params.delete('listing');
+        if (next !== 'profile') params.delete('user');
+      }, 'replace');
+    },
+    [rememberView]
+  );
 
-  const closeDetail = useCallback(() => {
-    setDetailId(null);
-    clearListingParam();
-  }, []);
+  const openListing = useCallback(
+    (id: number) => {
+      rememberView();
+      setActiveChatId(null);
+      setDetailId(id);
+      openListingHash(id);
+    },
+    [rememberView]
+  );
 
-  const openSeller = useCallback((sellerId: string) => {
-    setActiveChatId(null);
-    setDetailId(null);
-    setPrivacyOpen(false);
-    setProfileUserId(sellerId);
-    setTab('profile');
-    openSellerHash(sellerId);
-  }, []);
+  const openSeller = useCallback(
+    (sellerId: string) => {
+      rememberView();
+      setActiveChatId(null);
+      setDetailId(null);
+      setPrivacyOpen(false);
+      setProfileUserId(sellerId);
+      setTab('profile');
+      openSellerHash(sellerId);
+    },
+    [rememberView]
+  );
 
   const openChat = useCallback(
     (conversationId: number) => {
+      rememberView();
       setActiveChatId(conversationId);
       setDetailId(null);
       setPrivacyOpen(false);
       setTab('chats');
       void refreshUnread();
     },
-    [refreshUnread]
+    [rememberView, refreshUnread]
   );
 
   const closeChat = useCallback(() => {
     setActiveChatId(null);
+    setTab('chats');
     void refreshUnread();
   }, [refreshUnread]);
+
+  const openPrivacy = useCallback(() => {
+    rememberView();
+    setPrivacyOpen(true);
+  }, [rememberView]);
+
+  const goBack = useCallback(() => {
+    const previous = historyRef.current.pop();
+    if (previous) {
+      applyView(previous);
+      return;
+    }
+    if (viewRef.current.privacyOpen) {
+      setPrivacyOpen(false);
+      return;
+    }
+    if (viewRef.current.activeChatId) {
+      setActiveChatId(null);
+      setTab('chats');
+      void refreshUnread();
+      return;
+    }
+    if (viewRef.current.detailId) {
+      setDetailId(null);
+      clearListingParam();
+      return;
+    }
+    if (viewRef.current.tab !== 'create') {
+      setTab('create');
+      writeHash((params) => {
+        params.delete('listing');
+        params.delete('user');
+      }, 'replace');
+    }
+  }, [applyView, refreshUnread]);
+
+  const leaveToGroup = useCallback(async () => {
+    const closed = await closeVkMiniApp();
+    if (!closed && groupUrl) {
+      window.open(groupUrl, '_blank', 'noopener,noreferrer');
+    }
+  }, [groupUrl]);
 
   const contactSellerForListing = useCallback(
     async (listing: Listing) => {
@@ -248,6 +363,10 @@ export default function App() {
     );
   }
 
+  const hasAdminToken =
+    typeof window !== 'undefined' && Boolean(localStorage.getItem('obyavleniya-vk-admin-token'));
+  const showAdmin = role === 'admin' || role === 'moderator' || hasAdminToken || tab === 'admin';
+
   return (
     <div className="app">
       <nav className="top-nav" aria-label={t('app.name')}>
@@ -278,13 +397,24 @@ export default function App() {
         >
           {t('nav.profile')}
         </button>
-        <button
-          className={tab === 'admin' && !detailId && !activeChatId ? 'active' : ''}
-          onClick={() => navigate('admin')}
-        >
-          {t('nav.admin')}
-        </button>
+        {showAdmin ? (
+          <button
+            className={tab === 'admin' && !detailId && !activeChatId ? 'active' : ''}
+            onClick={() => navigate('admin')}
+          >
+            {t('nav.admin')}
+          </button>
+        ) : null}
       </nav>
+
+      <div className="app-toolbar">
+        <button type="button" className="secondary-button" onClick={goBack}>
+          {t('nav.back')}
+        </button>
+        <button type="button" className="secondary-button" onClick={() => void leaveToGroup()}>
+          {t('nav.toGroup')}
+        </button>
+      </div>
 
       <main>
         {demoMode ? <p className="demo-notice">{t('app.demoNotice')}</p> : null}
@@ -300,7 +430,7 @@ export default function App() {
         ) : detailId ? (
           <ListingDetailPage
             id={detailId}
-            onBack={closeDetail}
+            onBack={goBack}
             onOpenSeller={openSeller}
             onContactSeller={contactSellerForListing}
           />
@@ -311,7 +441,7 @@ export default function App() {
             onContactSeller={contactSellerForListing}
           />
         ) : tab === 'create' ? (
-          <CreatePage onOpenPrivacy={() => setPrivacyOpen(true)} />
+          <CreatePage onOpenPrivacy={openPrivacy} />
         ) : tab === 'chats' ? (
           <ChatsPage onOpenChat={openChat} />
         ) : tab === 'profile' ? (
