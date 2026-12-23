@@ -221,10 +221,21 @@ async function publishToMax(job, ctx) {
   });
   if (!published.mid) throw new Error('MAX messages API returned no message ID');
 
-  await pool.query('UPDATE listings SET max_message_id = $2 WHERE id = $1', [
-    listing.id,
-    published.mid,
-  ]);
+  await pool.query(
+    `UPDATE listings
+     SET max_message_id = $2,
+         status = CASE
+           WHEN status IN ('pending', 'failed') AND vk_post_id IS NULL THEN 'published'
+           ELSE status
+         END,
+         sync_status = CASE
+           WHEN status IN ('pending', 'failed') AND vk_post_id IS NULL THEN 'published'
+           ELSE sync_status
+         END,
+         published_at = COALESCE(published_at, NOW())
+     WHERE id = $1`,
+    [listing.id, published.mid]
+  );
   await recordLog(pool, {
     sourceId: listing.id,
     targetPlatform: 'max',
@@ -396,8 +407,11 @@ async function failJob(job, error, ctx) {
 
   if (isPublish && job.platform === 'vk') {
     await pool.query(
-      `UPDATE listings SET status = 'failed', publish_error = $2
-       WHERE id = $1 AND vk_post_id IS NULL AND status IN ('pending', 'published')`,
+      `UPDATE listings
+       SET publish_error = $2,
+           status = CASE WHEN max_message_id IS NULL THEN 'failed' ELSE 'published' END,
+           sync_status = CASE WHEN max_message_id IS NULL THEN sync_status ELSE 'published' END
+       WHERE id = $1 AND vk_post_id IS NULL AND status IN ('pending', 'published', 'failed')`,
       [job.listing_id, message]
     );
   }

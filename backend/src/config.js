@@ -236,9 +236,9 @@ export function loadConfig(env = process.env) {
     quotas: {
       listingsPerDay: parseInteger(env, 'LISTINGS_PER_DAY', { min: 1, max: 1000, fallback: 20 }),
       uploadsPerDay: parseInteger(env, 'UPLOADS_PER_DAY', { min: 1, max: 10_000, fallback: 100 }),
-      uploadsPerHour: parseInteger(env, 'UPLOADS_PER_HOUR', { min: 1, max: 10_000, fallback: 20 }),
+      uploadsPerHour: parseInteger(env, 'UPLOADS_PER_HOUR', { min: 1, max: 10_000, fallback: 60 }),
       listingsPerMinute: parseInteger(env, 'LISTINGS_PER_MINUTE', { min: 1, max: 10_000, fallback: 5 }),
-      uploadsPerMinute: parseInteger(env, 'UPLOADS_PER_MINUTE', { min: 1, max: 10_000, fallback: 5 }),
+      uploadsPerMinute: parseInteger(env, 'UPLOADS_PER_MINUTE', { min: 1, max: 10_000, fallback: 20 }),
       complaintsPerMinute: parseInteger(env, 'COMPLAINTS_PER_MINUTE', {
         min: 1,
         max: 10_000,

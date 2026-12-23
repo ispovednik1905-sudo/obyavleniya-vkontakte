@@ -77,6 +77,9 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
   const [consent, setConsent] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [phase, setPhase] = useState<Phase>('idle');
+  const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(
+    null
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [username, setUsername] = useState('');
@@ -202,9 +205,11 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
     try {
       attemptStarted.current = true;
       setPhase('uploading');
+      setUploadProgress(photos.length ? { current: 1, total: photos.length } : null);
       const imageAssetIds: string[] = [];
-      for (const photo of photos) {
+      for (const [index, photo] of photos.entries()) {
         if (photo.file.size > MAX_FILE_BYTES) throw new ApiError('media.size', 'Image is too large');
+        setUploadProgress({ current: index + 1, total: photos.length });
         let assetId = uploadedAssets.current.get(photo.url);
         if (!assetId) {
           const prepared = await compressImage(photo.file);
@@ -214,6 +219,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
         }
         imageAssetIds.push(assetId);
       }
+      setUploadProgress(null);
 
       setPhase('publishing');
       const result = await createListing({
@@ -265,6 +271,7 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
       }
       setError(localizeError(cause, 'create.error'));
     } finally {
+      setUploadProgress(null);
       setPhase('idle');
     }
   }
@@ -397,7 +404,16 @@ export default function CreatePage({ onOpenPrivacy }: { onOpenPrivacy: () => voi
 
         {notice ? <p className="sync-notice">{notice}</p> : null}
         {error ? <p className="error">{error}</p> : null}
-        {phase === 'uploading' ? <p className="muted">{t('create.uploading')}</p> : null}
+        {phase === 'uploading' ? (
+          <p className="muted">
+            {uploadProgress
+              ? t('create.uploadingProgress', {
+                  current: uploadProgress.current,
+                  total: uploadProgress.total,
+                })
+              : t('create.uploading')}
+          </p>
+        ) : null}
         {phase === 'publishing' ? <p className="muted">{t('create.publishing')}</p> : null}
 
         <button type="submit" disabled={busy}>

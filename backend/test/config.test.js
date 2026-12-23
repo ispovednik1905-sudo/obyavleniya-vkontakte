@@ -111,6 +111,8 @@ test('development config gets sane defaults', () => {
   assert.equal(config.vkLaunchMaxAgeSeconds, 6 * 3600);
   assert.equal(config.privacyVersion, '2026-12-01');
   assert.equal(config.quotas.listingsPerDay, 20);
+  assert.equal(config.quotas.uploadsPerMinute, 20);
+  assert.equal(config.quotas.uploadsPerHour, 60);
   assert.equal(config.allowDevAuth, false);
   assert.equal(config.maxCrosspostEnabled, false);
   assert.equal(config.vkRequireMembership, false);

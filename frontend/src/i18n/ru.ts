@@ -102,6 +102,7 @@ export const ru: Record<string, string> = {
   'create.consentRequired': 'Подтвердите согласие на публикацию телефона',
   'create.submit': 'Опубликовать',
   'create.uploading': 'Загружаем фотографии…',
+  'create.uploadingProgress': 'Загружаем фотографии… {current} из {total}',
   'create.publishing': 'Публикуется…',
   'create.published': 'Объявление опубликовано',
   'create.moderationPending':
