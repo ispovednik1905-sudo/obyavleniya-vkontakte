@@ -92,6 +92,10 @@ test('chats: buyer-seller conversations, listings, unread and admin visibility',
   });
   assert.equal(sellerListing.statusCode, 202);
   const listingId = sellerListing.json().id;
+  await pool.query(
+    "UPDATE listings SET status = 'published', sync_status = 'published', published_at = NOW() WHERE id = $1",
+    [listingId]
+  );
 
   let buyerConversationId;
   const adminAuth = { authorization: `Bearer ${TEST_ADMIN_TOKEN}` };
@@ -109,6 +113,11 @@ test('chats: buyer-seller conversations, listings, unread and admin visibility',
     assert.equal(conversation.peer.id, '42');
     assert.equal(conversation.listings.length, 1);
     assert.equal(conversation.listings[0].id, listingId);
+    assert.equal(conversation.listings[0].title, 'Телефон для чата');
+    assert.match(conversation.listings[0].category, /Электроника/);
+    assert.equal(conversation.listings[0].available, true);
+    assert.equal(conversation.listings[0].isSold, false);
+    assert.equal(conversation.listings[0].coverUrl, null);
 
     const list = await app.inject({ method: 'GET', url: '/api/chats', headers: launch(43) });
     assert.equal(list.statusCode, 200);
@@ -283,5 +292,33 @@ test('chats: buyer-seller conversations, listings, unread and admin visibility',
     assert.equal(conversation.peer.id, '43');
     assert.equal(conversation.unreadCount, 1);
     assert.equal(conversation.lastMessage.body, 'Последнее сообщение');
+  });
+
+  await t.test('hidden and deleted listings stay in chat as unavailable snapshots', async () => {
+    await pool.query("UPDATE listings SET status = 'hidden' WHERE id = $1", [listingId]);
+    const hidden = await app.inject({
+      method: 'GET',
+      url: `/api/chats/${buyerConversationId}`,
+      headers: launch(43),
+    });
+    const hiddenListing = hidden
+      .json()
+      .conversation.listings.find((item) => item.id === listingId);
+    assert.equal(hiddenListing.status, 'hidden');
+    assert.equal(hiddenListing.available, false);
+
+    await pool.query('DELETE FROM listings WHERE id = $1', [listingId]);
+    const deleted = await app.inject({
+      method: 'GET',
+      url: `/api/chats/${buyerConversationId}`,
+      headers: launch(43),
+    });
+    const deletedListing = deleted
+      .json()
+      .conversation.listings.find((item) => item.title === 'Телефон для чата');
+    assert.ok(deletedListing);
+    assert.equal(deletedListing.id, null);
+    assert.equal(deletedListing.available, false);
+    assert.match(deletedListing.category, /Электроника/);
   });
 });

@@ -570,3 +570,31 @@ button:active { transform: translateY(1px); }
 .admin-chat-messages { display: grid; gap: 6px; margin-top: 8px; }
 .admin-chat-message { padding: 8px 10px; border-radius: 8px; background: var(--surface-muted); }
 .admin-chat-message small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+
+.chat-listing-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.chat-listing-card.unavailable { opacity: 0.78; }
+.chat-listing-card img, .chat-listing-cover-empty {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+  border-radius: 10px;
+  object-fit: cover;
+  background: var(--surface-muted);
+}
+.chat-listing-info {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.chat-listing-info strong { overflow-wrap: anywhere; }
+.chat-listing-price { font-weight: 600; }
+.badge-unavailable { background: var(--danger-bg); color: var(--danger-fg); }

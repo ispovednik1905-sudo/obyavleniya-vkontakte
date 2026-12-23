@@ -168,21 +168,56 @@ export default function ChatPage({
 
       {conversation?.listings.length ? (
         <div className="chat-listings">
-          {conversation.listings.map((listing) => (
-            <button
-              key={listing.id}
-              type="button"
-              className="chat-listing"
-              onClick={() => onOpenListing(listing.id)}
-            >
-              <span>{listing.title}</span>
-              <strong>
-                {listing.price === null
-                  ? t('listing.free')
-                  : t('listing.price', { amount: formatAmount(listing.price) })}
-              </strong>
-            </button>
-          ))}
+          {conversation.listings.map((listing) => {
+            const statusLabel = listing.isSold
+              ? t('listing.sold')
+              : listing.available
+                ? t('chats.listingActive')
+                : t('chats.listingUnavailable');
+            return (
+              <article
+                key={listing.attachmentId}
+                className={`chat-listing-card${listing.available ? '' : ' unavailable'}`}
+              >
+                {listing.coverUrl ? (
+                  <img src={listing.coverUrl} alt={listing.title} />
+                ) : (
+                  <div className="chat-listing-cover-empty" aria-label={t('listing.noPhoto')} />
+                )}
+                <div className="chat-listing-info">
+                  <strong>{listing.title}</strong>
+                  <span className="chat-listing-price">
+                    {listing.price === null
+                      ? t('listing.free')
+                      : t('listing.price', { amount: formatAmount(listing.price) })}
+                  </span>
+                  {listing.category ? (
+                    <small className="muted">{listing.category}</small>
+                  ) : null}
+                  <span
+                    className={`badge${
+                      listing.isSold
+                        ? ' badge-sold'
+                        : listing.available
+                          ? ' badge-admin'
+                          : ' badge-unavailable'
+                    }`}
+                  >
+                    {statusLabel}
+                  </span>
+                </div>
+                {listing.available && listing.id !== null ? (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => onOpenListing(listing.id as number)}
+                  >
+                    {t('chats.openListing')}
+                  </button>
+                ) : null}
+              </article>
+            );
+          })}
         </div>
       ) : null}
 

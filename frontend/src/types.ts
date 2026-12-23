@@ -75,11 +75,16 @@ export type ChatPeer = {
 };
 
 export type ChatListing = {
-  id: number;
+  id: number | null;
+  attachmentId: number;
   title: string;
   price: number | null;
+  category: string;
   status: string;
+  moderationStatus: string;
   isSold: boolean;
+  available: boolean;
+  coverUrl: string | null;
 };
 
 export type ChatLastMessage = {

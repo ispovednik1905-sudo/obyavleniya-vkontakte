@@ -1,5 +1,6 @@
 import { appErrors } from '../errors.js';
 import { backendMessages } from '../i18n/ru.js';
+import { createMediaSigner } from '../media-url.js';
 
 const MAX_MESSAGE_LENGTH = 2000;
 
@@ -20,13 +21,24 @@ function mapMessage(row) {
   };
 }
 
-function mapListing(row) {
+function mapListing(row, signMedia) {
+  const listingId = row.listing_id ? Number(row.listing_id) : null;
+  const status = row.status || '';
+  const moderationStatus = row.moderation_status || '';
+  const coverAssetId = row.cover_asset_id ? String(row.cover_asset_id) : '';
+  const query =
+    coverAssetId && typeof signMedia === 'function' ? signMedia(coverAssetId) : '';
   return {
-    id: Number(row.id),
+    id: listingId,
+    attachmentId: Number(row.attachment_id),
     title: row.title,
     price: row.price === null || row.price === undefined ? null : Number(row.price),
-    status: row.status,
+    category: row.category_label || '',
+    status,
+    moderationStatus,
     isSold: Boolean(row.is_sold),
+    available: Boolean(row.exists_now) && status === 'published' && moderationStatus === 'approved',
+    coverUrl: coverAssetId ? `/api/media/${coverAssetId}${query ? `?${query}` : ''}` : null,
   };
 }
 
@@ -54,21 +66,40 @@ const CONVERSATION_SELECT = `
   ) lm ON TRUE
 `;
 
-async function loadListingsByConversation(pool, conversationIds) {
+async function loadListingsByConversation(pool, conversationIds, signMedia) {
   const map = new Map();
   if (!conversationIds.length) return map;
   const result = await pool.query(
-    `SELECT cl.conversation_id, l.id, l.title, l.price, l.status, l.is_sold
+    `SELECT cl.conversation_id,
+            cl.listing_id,
+            cl.id AS attachment_id,
+            COALESCE(l.title, cl.snapshot_title) AS title,
+            COALESCE(l.price, cl.snapshot_price) AS price,
+            COALESCE(sc.label || ' / ' || c.label, c.label, cl.snapshot_category) AS category_label,
+            COALESCE(l.status, cl.snapshot_status) AS status,
+            COALESCE(l.moderation_status, cl.snapshot_moderation_status) AS moderation_status,
+            COALESCE(l.is_sold, cl.snapshot_is_sold) AS is_sold,
+            COALESCE((
+              SELECT m.id
+              FROM listing_media lm
+              JOIN media_assets m ON m.id = lm.asset_id
+              WHERE lm.listing_id = l.id
+              ORDER BY lm.position
+              LIMIT 1
+            ), cl.snapshot_cover_asset_id) AS cover_asset_id,
+            (l.id IS NOT NULL) AS exists_now
      FROM conversation_listings cl
-     JOIN listings l ON l.id = cl.listing_id
+     LEFT JOIN listings l ON l.id = cl.listing_id
+     LEFT JOIN categories c ON c.code = l.category_code
+     LEFT JOIN categories sc ON sc.code = l.subcategory_code
      WHERE cl.conversation_id = ANY($1::bigint[])
-     ORDER BY cl.created_at, l.id`,
+     ORDER BY cl.created_at, cl.id`,
     [conversationIds]
   );
   for (const row of result.rows) {
     const key = String(row.conversation_id);
     if (!map.has(key)) map.set(key, []);
-    map.get(key).push(mapListing(row));
+    map.get(key).push(mapListing(row, signMedia));
   }
   return map;
 }
@@ -100,6 +131,7 @@ function serializeConversation(row, listings = []) {
 
 export function registerChatRoutes(app, ctx) {
   const { pool, config, auth, vk } = ctx;
+  const signMedia = createMediaSigner(config);
 
   async function requireVkUser(request) {
     const info = await auth.requireUser(request);
@@ -130,7 +162,7 @@ export function registerChatRoutes(app, ctx) {
       [userId, conversationId]
     );
     if (!result.rows.length) throw appErrors.chatNotFound();
-    const listings = await loadListingsByConversation(pool, [conversationId]);
+    const listings = await loadListingsByConversation(pool, [conversationId], signMedia);
     return serializeConversation(
       result.rows[0],
       listings.get(String(conversationId)) || []
@@ -148,7 +180,8 @@ export function registerChatRoutes(app, ctx) {
     );
     const listings = await loadListingsByConversation(
       pool,
-      result.rows.map((row) => row.id)
+      result.rows.map((row) => row.id),
+      signMedia
     );
     const conversations = result.rows.map((row) =>
       serializeConversation(row, listings.get(String(row.id)) || [])
@@ -221,9 +254,28 @@ export function registerChatRoutes(app, ctx) {
       conversationId = inserted.rows[0].id;
       if (attachListingId) {
         await client.query(
-          `INSERT INTO conversation_listings (conversation_id, listing_id, added_by)
-           VALUES ($1, $2, $3)
-           ON CONFLICT (conversation_id, listing_id) DO NOTHING`,
+          `INSERT INTO conversation_listings (
+             conversation_id, listing_id, added_by,
+             snapshot_title, snapshot_price, snapshot_category, snapshot_status,
+             snapshot_moderation_status, snapshot_is_sold, snapshot_cover_asset_id
+           )
+           SELECT $1, l.id, $3,
+                  l.title, l.price,
+                  COALESCE(sc.label || ' / ' || c.label, c.label, l.category_code, ''),
+                  l.status, l.moderation_status, l.is_sold,
+                  (
+                    SELECT m.id
+                    FROM listing_media lm
+                    JOIN media_assets m ON m.id = lm.asset_id
+                    WHERE lm.listing_id = l.id
+                    ORDER BY lm.position
+                    LIMIT 1
+                  )
+           FROM listings l
+           LEFT JOIN categories c ON c.code = l.category_code
+           LEFT JOIN categories sc ON sc.code = l.subcategory_code
+           WHERE l.id = $2
+           ON CONFLICT DO NOTHING`,
           [conversationId, attachListingId, vkUser.id]
         );
         await client.query('UPDATE conversations SET updated_at = NOW() WHERE id = $1', [
@@ -383,7 +435,8 @@ export function registerChatRoutes(app, ctx) {
     );
     const listings = await loadListingsByConversation(
       pool,
-      result.rows.map((row) => row.id)
+      result.rows.map((row) => row.id),
+      signMedia
     );
     const conversations = result.rows.map((row) => ({
       id: Number(row.id),
