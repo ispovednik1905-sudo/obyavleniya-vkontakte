@@ -61,8 +61,18 @@ export const QUEUE_STATUS = {
 };
 
 export async function enqueuePublishTasks(db, listingId, config) {
-  const platforms = ['vk'];
+  const platforms = [];
+  if (config.vkWallPublishEnabled !== false) platforms.push('vk');
   if (config.maxCrosspostEnabled) platforms.push('max');
+  if (!platforms.length) {
+    await db.query(
+      `UPDATE listings
+       SET status = 'published', sync_status = 'published', published_at = COALESCE(published_at, NOW())
+       WHERE id = $1 AND status = 'pending' AND moderation_status = 'approved'`,
+      [listingId]
+    );
+    return;
+  }
   for (const platform of platforms) {
     await db.query(
       `INSERT INTO publish_queue (listing_id, platform, action, on_complete)
@@ -115,6 +125,7 @@ async function publishToVk(job, ctx) {
     return { skipped: `status_${listing.status}` };
   }
   if (listing.moderation_status !== 'approved') return { skipped: 'moderation_not_approved' };
+  if (config.vkWallPublishEnabled === false) return { skipped: 'vk_publish_disabled' };
   const vkToken = await resolveVkPublishToken(ctx);
   if (!vkToken) {
     throw permanentFailure('VK user token (VK ID OAuth) or VK_ACCESS_TOKEN is required for publication');

@@ -77,6 +77,7 @@ npm run dev
 - `VK_APP_ID` — ID приложения;
 - `VK_APP_SECRET` — защищённый ключ приложения (проверка `sign`);
 - `VK_ACCESS_TOKEN` — ключ доступа VK API для `wall.*`, `photos.*`, `users.get`, `groups.isMember`;
+- `VK_WALL_PUBLISH_ENABLED` — по умолчанию `true`; при `false` задачи `wall.post` в ВК не создаются, объявление публикуется только в MAX (`VK → MAX` с фото), а в приложении остаётся `published`;
 - `VK_GET_BY_ID_TOKEN` — необязательный отдельный ключ (service/user) для `wall.getById` при проверке `wall.delete`; если пусто, используется `VK_ACCESS_TOKEN`;
 - `VK_ID_CLIENT_ID`, `VK_ID_REDIRECT_URI`, `VK_ID_SCOPES`, `VK_ID_SERVICE_TOKEN`, `VK_ID_REVOKE_URL` — VK ID Web-приложение (аналог Standalone) для получения пользовательского токена с расширенными правами `wall`/`photos`; поток OAuth 2.1 Authorization Code + PKCE (`S256`) с обменом кода на бэкенде; токен и refresh token хранятся зашифрованными в `vk_user_tokens` (`SECRETS_KEY`), обновляются автоматически; подключается в админке кнопкой «Подключить VK ID» (см. «VK ID OAuth»);
 - `SECRETS_KEY` — ключ шифрования `vk_user_tokens` и `app_settings` (AES-256-GCM); в production обязателен (≥ 32 символов); ранее сохранённые значения без него расшифровываются через legacy-ключ `MEDIA_URL_SECRET`/`VK_APP_SECRET`;

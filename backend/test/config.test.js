@@ -135,6 +135,7 @@ test('development config gets sane defaults', () => {
   assert.equal(config.vkIdScopes, 'wall photos groups');
   assert.equal(config.vkGroupName, 'bazar_krasnoyarsk');
   assert.equal(config.vkGroupUrl, '');
+  assert.equal(config.vkWallPublishEnabled, true);
   assert.equal('maxAlertChatId' in config, false);
 });
 

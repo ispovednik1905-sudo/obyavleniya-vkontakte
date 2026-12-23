@@ -42,6 +42,27 @@ test('publish tasks include MAX only when cross-posting is enabled', async () =>
   );
 });
 
+test('VK wall publish can be disabled, leaving only MAX tasks or publishing in-app', async () => {
+  const maxOnly = fakeDb();
+  await enqueuePublishTasks(maxOnly, 9, {
+    vkWallPublishEnabled: false,
+    maxCrosspostEnabled: true,
+  });
+  assert.deepEqual(
+    maxOnly.calls.map((call) => call.params[1]),
+    ['max']
+  );
+
+  const noPlatforms = fakeDb();
+  await enqueuePublishTasks(noPlatforms, 10, {
+    vkWallPublishEnabled: false,
+    maxCrosspostEnabled: false,
+  });
+  assert.equal(noPlatforms.calls.length, 1);
+  assert.match(noPlatforms.calls[0].sql, /status = 'published'/);
+  assert.deepEqual(noPlatforms.calls[0].params, [10]);
+});
+
 test('delete tasks are created only for platforms that actually have posts', async () => {
   const db = fakeDb();
   await enqueueActionTasks(

@@ -160,6 +160,7 @@ export function loadConfig(env = process.env) {
       fallback: 10_000,
     }),
     vkMiniAppUrl,
+    vkWallPublishEnabled: parseBool(env.VK_WALL_PUBLISH_ENABLED, true),
     vkRequireMembership: parseBool(env.VK_REQUIRE_GROUP_MEMBERSHIP),
     vkLaunchMaxAgeSeconds: parseInteger(env, 'VK_LAUNCH_MAX_AGE_SECONDS', {
       min: 60,
