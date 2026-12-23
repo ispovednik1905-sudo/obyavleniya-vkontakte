@@ -1,10 +1,11 @@
 ﻿import fs from 'node:fs/promises';
 import path from 'node:path';
 import { loadListingMedia } from './listing-media.js';
-import { buildVkPostText, loadListingForPublish } from './publish.js';
+import { buildVkPostText, buildVkSoldText, loadListingForPublish } from './publish.js';
 import {
   buildMaxAttachments,
   buildMaxPostText,
+  buildMaxSoldText,
   miniAppListingUrl,
   miniAppProfileUrl,
   vkWallPostUrl,
@@ -85,7 +86,8 @@ export async function enqueuePublishTasks(db, listingId, config) {
 
 export async function enqueueActionTasks(db, listing, action, onComplete, config) {
   const platforms = [];
-  if (listing.vk_post_id) platforms.push('vk');
+  const vkEnabled = config.vkWallPublishEnabled !== false;
+  if (listing.vk_post_id && vkEnabled) platforms.push('vk');
   if (listing.max_message_id && config.maxCrosspostEnabled) platforms.push('max');
   for (const platform of platforms) {
     await db.query(
@@ -93,6 +95,21 @@ export async function enqueueActionTasks(db, listing, action, onComplete, config
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (listing_id, platform, action) WHERE status = 'pending' DO NOTHING`,
       [listing.id, platform, action, onComplete]
+    );
+  }
+  return platforms;
+}
+
+export async function enqueueUpdateTasks(db, listing, config) {
+  const platforms = [];
+  if (listing.max_message_id && config.maxCrosspostEnabled) platforms.push('max');
+  if (listing.vk_post_id) platforms.push('vk');
+  for (const platform of platforms) {
+    await db.query(
+      `INSERT INTO publish_queue (listing_id, platform, action, on_complete)
+       VALUES ($1, $2, 'update', 'preserve')
+       ON CONFLICT (listing_id, platform, action) WHERE status = 'pending' DO NOTHING`,
+      [listing.id, platform]
     );
   }
   return platforms;
@@ -256,6 +273,90 @@ async function publishToMax(job, ctx) {
   return { mid: published.mid };
 }
 
+async function updatePlatformPost(job, ctx) {
+  const { pool, config, max, vk } = ctx;
+  const listing = await loadListingForPublish(pool, job.listing_id);
+  if (!listing) return { skipped: 'missing' };
+  if (['deleting', 'hidden', 'blocked'].includes(listing.status)) {
+    return { skipped: `status_${listing.status}` };
+  }
+
+  if (job.platform === 'max') {
+    if (!listing.max_message_id) return { skipped: 'no_post' };
+    if (!config.maxCrosspostEnabled || !max) {
+      throw permanentFailure('MAX credentials are required to update the publication');
+    }
+    if (typeof max.edit !== 'function') {
+      throw permanentFailure('MAX message editing is not supported');
+    }
+    const media = await loadListingMedia(pool, config.mediaDirectory, listing.id);
+    const tokens = [];
+    for (const item of media) {
+      const buffer = await fs.readFile(item.file_path);
+      tokens.push(
+        await max.upload(buffer, path.basename(item.original_name || 'photo.jpg'), item.mime_type)
+      );
+    }
+    const listingUrl =
+      vkWallPostUrl(config.vkGroupId, listing.vk_post_id) ||
+      miniAppListingUrl(config.vkMiniAppUrl, listing.id);
+    const text = listing.is_sold
+      ? buildMaxSoldText(listing)
+      : buildMaxPostText({
+          ...listing,
+          category_label: listing.category_label || listing.category_code || '',
+          vk_url: listingUrl,
+        });
+    const attachments = listing.is_sold
+      ? tokens.filter(Boolean).map((token) => ({ type: 'image', payload: { token } }))
+      : buildMaxAttachments({
+          imageTokens: tokens,
+          miniAppUrl: config.vkMiniAppUrl,
+          sellerUrl: miniAppProfileUrl(config.vkMiniAppUrl, listing.user_id),
+          listingUrl,
+        });
+    await max.edit({
+      messageId: listing.max_message_id,
+      chatId: config.maxPublishChatId,
+      text,
+      attachments,
+      format: 'html',
+    });
+    await recordLog(pool, {
+      sourceId: listing.id,
+      targetPlatform: 'max',
+      targetId: listing.max_message_id,
+      status: 'success',
+    });
+    return { updated: listing.max_message_id };
+  }
+
+  if (job.platform === 'vk') {
+    if (!listing.vk_post_id) return { skipped: 'no_post' };
+    const token = await resolveVkPublishToken(ctx);
+    if (!token || !config.vkGroupId) {
+      throw permanentFailure('VK credentials are required to update the publication');
+    }
+    if (typeof vk.wallEdit !== 'function') {
+      throw permanentFailure('VK wall editing is not supported');
+    }
+    const text = listing.is_sold ? buildVkSoldText(listing) : buildVkPostText(listing);
+    await vk.wallEdit(
+      { groupId: config.vkGroupId, postId: listing.vk_post_id, message: text },
+      token
+    );
+    await recordLog(pool, {
+      sourceId: listing.id,
+      targetPlatform: 'vk',
+      targetId: listing.vk_post_id,
+      status: 'success',
+    });
+    return { updated: String(listing.vk_post_id) };
+  }
+
+  throw permanentFailure(`Unknown platform: ${job.platform}`);
+}
+
 async function deletePlatformPost(job, ctx) {
   const { pool, config, vk, max } = ctx;
   const listing = await loadListingForPublish(pool, job.listing_id);
@@ -301,7 +402,7 @@ async function setPendingActionSyncState(pool, listingId) {
 }
 
 async function afterComplete(job, ctx) {
-  if (job.action === 'publish') return;
+  if (job.action === 'publish' || job.action === 'update') return;
   const { pool, config } = ctx;
   const stats = await pool.query(
     `SELECT COUNT(*)::int AS total,
@@ -441,6 +542,9 @@ async function failJob(job, error, ctx) {
 async function handleJob(job, ctx) {
   if (job.action === 'publish') {
     return job.platform === 'vk' ? publishToVk(job, ctx) : publishToMax(job, ctx);
+  }
+  if (job.action === 'update') {
+    return updatePlatformPost(job, ctx);
   }
   if (job.action === 'delete' || job.action === 'hide') {
     return deletePlatformPost(job, ctx);

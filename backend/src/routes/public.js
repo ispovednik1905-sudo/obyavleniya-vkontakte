@@ -247,7 +247,9 @@ export function registerPublicRoutes(app, ctx) {
       }
       const viewer = await auth.optional(request);
       const isOwner = viewer?.vkUser.id === userId;
-      const filter = isOwner ? 'WHERE l.user_id = $1' : `WHERE l.user_id = $1 AND ${VISIBLE_CONDITION}`;
+      const filter = isOwner
+        ? "WHERE l.user_id = $1 AND l.status NOT IN ('deleting', 'hidden', 'blocked')"
+        : `WHERE l.user_id = $1 AND ${VISIBLE_CONDITION}`;
       const total = await pool.query(`SELECT COUNT(*) FROM listings l ${filter}`, [userId]);
       const listings = await pool.query(
         `${LISTING_SELECT} ${filter} ORDER BY l.created_at DESC LIMIT $2 OFFSET $3`,

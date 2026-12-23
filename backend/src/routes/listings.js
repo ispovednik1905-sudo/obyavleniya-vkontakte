@@ -4,7 +4,7 @@ import { evaluateListingModeration } from '../moderation.js';
 import { normalizePhone } from '../phone.js';
 import { LISTING_SELECT, mapListingRow } from '../listing-view.js';
 import { createMediaSigner } from '../media-url.js';
-import { enqueueActionTasks, enqueuePublishTasks } from '../publish-queue.js';
+import { enqueueActionTasks, enqueuePublishTasks, enqueueUpdateTasks } from '../publish-queue.js';
 import { getEffectiveAutoModerationEnabled, withRuntimeConfig } from '../settings.js';
 import { createListingBodySchema } from '../schemas.js';
 
@@ -308,12 +308,45 @@ export function registerListingRoutes(app, ctx) {
     },
     async (request, reply) => {
       const { vkUser } = request.authInfo;
-      const updated = await pool.query(
-        'UPDATE listings SET is_sold = TRUE WHERE id = $1 AND user_id = $2 RETURNING id',
-        [request.params.id, vkUser.id]
-      );
-      if (!updated.rows.length) throw appErrors.listingNotFound();
-      const row = await pool.query(`${LISTING_SELECT} WHERE l.id = $1`, [updated.rows[0].id]);
+      const isSold = request.body?.isSold === undefined ? true : request.body.isSold;
+      if (typeof isSold !== 'boolean') {
+        throw appErrors.validationField('sold', 'isSold must be a boolean');
+      }
+      const runtimeConfig = await withRuntimeConfig(pool, config);
+      const client = await pool.connect();
+      let listingId;
+      try {
+        await client.query('BEGIN');
+        const existing = await client.query(
+          `SELECT id, user_id, status, vk_post_id, max_message_id
+           FROM listings WHERE id = $1 FOR UPDATE`,
+          [request.params.id]
+        );
+        const listing = existing.rows[0];
+        if (!listing) throw appErrors.listingNotFound();
+        if (String(listing.user_id) !== String(vkUser.id) && !auth.isAdminToken(request)) {
+          throw appErrors.listingForbidden();
+        }
+        await client.query('UPDATE listings SET is_sold = $2 WHERE id = $1', [
+          listing.id,
+          isSold,
+        ]);
+        if (!['deleting', 'hidden', 'blocked'].includes(listing.status)) {
+          await enqueueUpdateTasks(
+            client,
+            { id: listing.id, vk_post_id: listing.vk_post_id, max_message_id: listing.max_message_id },
+            runtimeConfig
+          );
+        }
+        await client.query('COMMIT');
+        listingId = listing.id;
+      } catch (error) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+      const row = await pool.query(`${LISTING_SELECT} WHERE l.id = $1`, [listingId]);
       return reply
         .code(202)
         .send({ listing: mapListingRow(row.rows[0], { signedMedia: signMedia }) });

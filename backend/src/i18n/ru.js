@@ -22,6 +22,7 @@ export const backendMessages = {
     vkPhoneLine: (phone) => `📞 Телефон: ${phone}`,
     vkSellerLine: (name) => `👤 Продавец: ${name}`,
     vkAgeLine: (rating) => `🔹 Возрастная маркировка: ${rating}`,
+    soldLine: 'ПРОДАНО',
   },
   buttons: {
     sellerProfile: 'Профиль продавца во ВКонтакте',

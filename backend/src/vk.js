@@ -194,6 +194,26 @@ export function createVkClient({
     return { postId: String(result.post_id) };
   }
 
+  async function wallEdit({ groupId, postId, message }, token) {
+    if (!token || !groupId || !postId) {
+      throw permanentError('VK access token, group ID and post ID are required');
+    }
+    if (typeof message !== 'string' || !message.trim()) {
+      throw permanentError('VK post text is empty');
+    }
+    await call(
+      'wall.edit',
+      {
+        owner_id: -Math.abs(Number(groupId)),
+        post_id: Number(postId),
+        message: message.slice(0, VK_TEXT_LIMIT),
+      },
+      token,
+      { rateLimitKey: `group-${groupId}` }
+    );
+    return true;
+  }
+
   async function wallDelete({ groupId, postId }, token, { verifyToken = token } = {}) {
     if (!token || !groupId || !postId) {
       throw permanentError('VK group ID and post ID are required');
@@ -270,6 +290,7 @@ export function createVkClient({
     uploadWallPhoto,
     uploadWallPhotos,
     wallPost,
+    wallEdit,
     wallDelete,
     downloadImage,
     isAllowedImageUrl,

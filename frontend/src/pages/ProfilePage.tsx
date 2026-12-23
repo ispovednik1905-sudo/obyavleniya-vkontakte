@@ -79,12 +79,15 @@ export default function ProfilePage({
   async function handleMarkSold(listing: Listing) {
     setMarkingId(listing.id);
     setError(null);
+    const nextSold = !listing.is_sold;
     try {
-      const updated = await markListingSold(listing.id);
+      const updated = await markListingSold(listing.id, nextSold);
       setListings((current) =>
-        current.map((item) => (item.id === updated.id ? { ...item, is_sold: true } : item))
+        current.map((item) =>
+          item.id === updated.id ? { ...item, is_sold: Boolean(updated.is_sold) } : item
+        )
       );
-      toast(t('listing.soldDone'));
+      toast(t(nextSold ? 'listing.soldDone' : 'listing.availableDone'));
     } catch (cause) {
       setError(localizeError(cause));
     } finally {

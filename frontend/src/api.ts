@@ -298,11 +298,11 @@ export async function getAdminChatMessages(
   return adminRequest(token, `/admin/chats/${conversationId}/messages`);
 }
 
-export async function markListingSold(listingId: number): Promise<Listing> {
+export async function markListingSold(listingId: number, isSold = true): Promise<Listing> {
   if (DEMO_MODE) {
     const listings = readDemoListings();
     const updated = listings.map((listing) =>
-      listing.id === listingId ? { ...listing, is_sold: true } : listing
+      listing.id === listingId ? { ...listing, is_sold: isSold } : listing
     );
     const listing = updated.find((item) => item.id === listingId);
     if (!listing) throw new ApiError('listing.not_found', 'Listing not found');
@@ -311,7 +311,8 @@ export async function markListingSold(listingId: number): Promise<Listing> {
   }
   const result = await request<{ listing: Listing }>(`/listings/${listingId}/sold`, {
     method: 'PATCH',
-    headers: authHeaders(),
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ isSold }),
   });
   return result.listing;
 }

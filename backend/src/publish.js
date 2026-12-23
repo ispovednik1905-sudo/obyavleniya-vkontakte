@@ -35,6 +35,15 @@ export function buildVkPostText(listing) {
   return lines.join('\n');
 }
 
+export function buildVkSoldText(listing) {
+  const title = String(listing.title || '').trim();
+  return [
+    backendMessages.post.soldLine,
+    title,
+    backendMessages.post.vkPriceLine(listing.price),
+  ].join('\n');
+}
+
 export function sellerProfileUrl(vkAppId, userId) {
   if (!vkAppId || !userId) return '';
   return `https://vk.com/app${vkAppId}#user=${encodeURIComponent(String(userId))}`;

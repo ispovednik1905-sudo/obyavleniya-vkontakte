@@ -64,6 +64,15 @@ export function buildMaxPostText(listing) {
   return text;
 }
 
+export function buildMaxSoldText(listing) {
+  const title = String(listing.title || '').slice(0, MAX_TITLE_LIMIT);
+  return [
+    `<b>${escapeHtml(backendMessages.post.soldLine)}</b>`,
+    escapeHtml(title),
+    escapeHtml(backendMessages.post.vkPriceLine(listing.price)),
+  ].join('\n');
+}
+
 export function buildMaxAttachments({
   imageTokens = [],
   miniAppUrl = '',

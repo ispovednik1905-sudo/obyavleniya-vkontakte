@@ -80,6 +80,8 @@ export const ru: Record<string, string> = {
   'listing.category': 'Категория',
   'listing.notFound': 'Объявление не найдено',
   'listing.markSold': 'Отметить как проданное',
+  'listing.markAvailable': 'Вернуть в продажу',
+  'listing.availableDone': 'Объявление снова в продаже',
   'listing.markingSold': 'Отмечаем…',
   'listing.soldDone': 'Объявление отмечено проданным',
   'listing.open': 'Открыть объявление',

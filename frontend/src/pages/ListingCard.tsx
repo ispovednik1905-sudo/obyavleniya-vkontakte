@@ -98,17 +98,21 @@ export default function ListingCard({
             {t('chats.writeSeller')}
           </button>
         ) : null}
-        {canMarkSold && !listing.is_sold && onMarkSold ? (
+        {canMarkSold && onMarkSold ? (
           <button
             type="button"
-            className="sold-button"
+            className={`sold-button${listing.is_sold ? ' restore' : ''}`}
             disabled={marking}
             onClick={(event) => {
               event.stopPropagation();
               onMarkSold(listing);
             }}
           >
-            {marking ? t('listing.markingSold') : t('listing.markSold')}
+            {marking
+              ? t('listing.markingSold')
+              : listing.is_sold
+                ? t('listing.markAvailable')
+                : t('listing.markSold')}
           </button>
         ) : null}
         {canManage && (onHide || onDelete) ? (
