@@ -21,10 +21,12 @@ export default function ProfilePage({
   userId,
   onOpenListing,
   onOpenSeller,
+  onContactSeller,
 }: {
   userId?: string;
   onOpenListing: (id: number) => void;
   onOpenSeller?: (sellerId: string) => void;
+  onContactSeller?: (sellerId: string) => void;
 }) {
   const toast = useToast();
   const ownId = currentVkUserId() || (DEMO_MODE ? '42' : '');
@@ -132,6 +134,15 @@ export default function ProfilePage({
           {seller.username ? <p>@{seller.username}</p> : null}
           <p>{isOwner ? t('profile.own') : ''}</p>
           <p>{t('profile.count', { count: listings.length })}</p>
+          {!isOwner && onContactSeller && seller ? (
+            <button
+              type="button"
+              className="wide"
+              onClick={() => onContactSeller(seller.id)}
+            >
+              {t('chats.writeSeller')}
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -151,6 +162,11 @@ export default function ProfilePage({
             onDelete={handleDelete}
             onOpen={() => onOpenListing(listing.id)}
             onOpenSeller={onOpenSeller}
+            onContactSeller={
+              isOwner || !onContactSeller
+                ? undefined
+                : (listing) => onContactSeller(listing.seller.id)
+            }
           />
         ))}
       </div>

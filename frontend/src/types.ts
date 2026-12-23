@@ -66,6 +66,58 @@ export type PublicConfig = {
   vkGroupUrl?: string;
 };
 
+export type ChatPeer = {
+  id: string;
+  username: string;
+  first_name: string;
+  last_name: string;
+  photo_url: string | null;
+};
+
+export type ChatListing = {
+  id: number;
+  title: string;
+  price: number | null;
+  status: string;
+  isSold: boolean;
+};
+
+export type ChatLastMessage = {
+  id: number;
+  senderId: string;
+  body: string;
+  createdAt: string;
+};
+
+export type ChatConversation = {
+  id: number;
+  peer: ChatPeer;
+  listings: ChatListing[];
+  lastMessage: ChatLastMessage | null;
+  unreadCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ChatMessage = {
+  id: number;
+  conversationId: number;
+  senderId: string;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+};
+
+export type AdminChatConversation = {
+  id: number;
+  participants: ChatPeer[];
+  listings: ChatListing[];
+  messageCount: number;
+  lastMessage: ChatLastMessage | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type MembershipStatus = {
   required: boolean;
   isMember: boolean;

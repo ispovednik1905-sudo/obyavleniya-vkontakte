@@ -10,10 +10,13 @@ import { vkAuthHeaders } from './vk';
 import type {
   AdminAction,
   AdminCategory,
+  AdminChatConversation,
   AdminMe,
   AdminStats,
   AdminUser,
   Category,
+  ChatConversation,
+  ChatMessage,
   Complaint,
   Listing,
   ListingDetail,
@@ -232,6 +235,67 @@ export async function createListing(
     headers: { ...authHeaders(), 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
   });
+}
+
+export async function getChats(): Promise<{ conversations: ChatConversation[]; unreadTotal: number }> {
+  if (DEMO_MODE) return { conversations: [], unreadTotal: 0 };
+  return request('/chats', { headers: authHeaders() });
+}
+
+export async function getChatUnreadCount(): Promise<{ unread: number }> {
+  if (DEMO_MODE) return { unread: 0 };
+  return request('/chats/unread-count', { headers: authHeaders() });
+}
+
+export async function createChat(input: {
+  listingId?: number;
+  peerId?: string;
+}): Promise<{ conversation: ChatConversation }> {
+  if (DEMO_MODE) throw new ApiError('demo.unsupported', 'Chats are not available in demo');
+  return request('/chats', {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+}
+
+export async function getChat(conversationId: number): Promise<{ conversation: ChatConversation }> {
+  if (DEMO_MODE) throw new ApiError('demo.unsupported', 'Chats are not available in demo');
+  return request(`/chats/${conversationId}`, { headers: authHeaders() });
+}
+
+export async function getChatMessages(
+  conversationId: number,
+  after?: number
+): Promise<{ messages: ChatMessage[] }> {
+  if (DEMO_MODE) return { messages: [] };
+  const query = after !== undefined ? `?after=${after}` : '';
+  return request(`/chats/${conversationId}/messages${query}`, { headers: authHeaders() });
+}
+
+export async function sendChatMessage(
+  conversationId: number,
+  text: string
+): Promise<{ message: ChatMessage }> {
+  if (DEMO_MODE) throw new ApiError('demo.unsupported', 'Chats are not available in demo');
+  return request(`/chats/${conversationId}/messages`, {
+    method: 'POST',
+    headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }),
+  });
+}
+
+export async function getAdminChats(token: string | null): Promise<{ conversations: AdminChatConversation[] }> {
+  if (DEMO_MODE) return { conversations: [] };
+  return adminRequest(token, '/admin/chats');
+}
+
+export async function getAdminChatMessages(
+  token: string | null,
+  conversationId: number
+): Promise<{ messages: ChatMessage[] }> {
+  if (DEMO_MODE) return { messages: [] };
+  return adminRequest(token, `/admin/chats/${conversationId}/messages`);
 }
 
 export async function markListingSold(listingId: number): Promise<Listing> {

@@ -12,9 +12,11 @@ function isAbortError(cause: unknown): boolean {
 export default function SearchPage({
   onOpenListing,
   onOpenSeller,
+  onContactSeller,
 }: {
   onOpenListing: (id: number) => void;
   onOpenSeller?: (sellerId: string) => void;
+  onContactSeller?: (listing: Listing) => void;
 }) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryCode, setCategoryCode] = useState('');
@@ -174,6 +176,7 @@ export default function SearchPage({
             listing={listing}
             onOpen={() => onOpenListing(listing.id)}
             onOpenSeller={onOpenSeller}
+            onContactSeller={onContactSeller}
           />
         ))}
       </div>

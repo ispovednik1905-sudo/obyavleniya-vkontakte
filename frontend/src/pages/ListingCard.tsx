@@ -17,6 +17,7 @@ export default function ListingCard({
   onDelete,
   onOpen,
   onOpenSeller,
+  onContactSeller,
 }: {
   listing: Listing;
   canMarkSold?: boolean;
@@ -29,6 +30,7 @@ export default function ListingCard({
   onDelete?: (listing: Listing) => void;
   onOpen?: (listing: Listing) => void;
   onOpenSeller?: (sellerId: string) => void;
+  onContactSeller?: (listing: Listing) => void;
 }) {
   const firstImage = listing.images[0];
   const price = listing.price === null ? t('listing.free') : t('listing.price', { amount: formatAmount(listing.price) });
@@ -84,6 +86,18 @@ export default function ListingCard({
             sellerLabel
           )}
         </p>
+        {onContactSeller ? (
+          <button
+            type="button"
+            className="seller-contact-button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onContactSeller(listing);
+            }}
+          >
+            {t('chats.writeSeller')}
+          </button>
+        ) : null}
         {canMarkSold && !listing.is_sold && onMarkSold ? (
           <button
             type="button"

@@ -13,10 +13,12 @@ export default function ListingDetailPage({
   id,
   onBack,
   onOpenSeller,
+  onContactSeller,
 }: {
   id: number;
   onBack: () => void;
   onOpenSeller: (sellerId: string) => void;
+  onContactSeller?: (listing: ListingDetail) => void;
 }) {
   const toast = useToast();
   const [listing, setListing] = useState<ListingDetail | null>(null);
@@ -114,6 +116,16 @@ export default function ListingDetailPage({
               {listing.seller.username ? <small>@{listing.seller.username}</small> : null}
             </span>
           </button>
+
+          {!isOwner && onContactSeller ? (
+            <button
+              type="button"
+              className="wide"
+              onClick={() => onContactSeller(listing)}
+            >
+              {t('chats.writeSeller')}
+            </button>
+          ) : null}
 
           {!isOwner ? (
             <button

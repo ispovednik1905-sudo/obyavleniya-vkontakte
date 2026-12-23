@@ -21,6 +21,7 @@ import { registerPublicRoutes } from './routes/public.js';
 import { registerMediaRoutes } from './routes/media.js';
 import { registerListingRoutes } from './routes/listings.js';
 import { registerComplaintRoutes } from './routes/complaints.js';
+import { registerChatRoutes } from './routes/chats.js';
 import { registerAdminRoutes } from './routes/admin.js';
 import { registerModerationRoutes } from './routes/moderation.js';
 
@@ -148,6 +149,7 @@ export async function buildApp({
   registerMediaRoutes(app, ctx);
   registerListingRoutes(app, ctx);
   registerComplaintRoutes(app, ctx);
+  registerChatRoutes(app, ctx);
   registerAdminRoutes(app, ctx);
   registerModerationRoutes(app, ctx);
 

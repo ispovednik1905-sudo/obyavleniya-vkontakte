@@ -33,6 +33,9 @@ export const appErrors = {
   groupMembershipRequired: () =>
     fail('auth.group_membership', 403, 'Community membership is required'),
   complaintNotFound: () => fail('complaint.not_found', 404, 'Complaint target not found'),
+  chatNotFound: () => fail('chat.not_found', 404, 'Conversation not found'),
+  chatSelf: () => fail('chat.self', 400, 'Cannot start a conversation with yourself'),
+  chatPeerNotFound: () => fail('chat.peer_not_found', 404, 'User not found'),
   serviceUnavailable: (message = 'Service is unavailable') => fail('service.unavailable', 503, message),
   serverError: () => fail('server.error', 500, 'Internal server error'),
 };

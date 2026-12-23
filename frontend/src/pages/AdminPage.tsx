@@ -1,20 +1,30 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { adminRequest, getAdminMe } from '../api';
+import { adminRequest, getAdminChatMessages, getAdminMe } from '../api';
 import { localizeError, t } from '../i18n/ru';
 import type {
   AdminAction,
   AdminCategory,
+  AdminChatConversation,
   AdminMe,
   AdminSettings,
   AdminStats,
   AdminUser,
+  ChatMessage,
   Complaint,
   ListingDetail,
   ModerationRule,
   VkIdStatus,
 } from '../types';
 
-type Tab = 'stats' | 'moderation' | 'complaints' | 'categories' | 'rules' | 'users' | 'actions';
+type Tab =
+  | 'stats'
+  | 'moderation'
+  | 'complaints'
+  | 'chats'
+  | 'categories'
+  | 'rules'
+  | 'users'
+  | 'actions';
 
 const TOKEN_KEY = 'obyavleniya-vk-admin-token';
 
@@ -39,6 +49,9 @@ export default function AdminPage() {
   const [rules, setRules] = useState<ModerationRule[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [actions, setActions] = useState<AdminAction[]>([]);
+  const [adminChats, setAdminChats] = useState<AdminChatConversation[]>([]);
+  const [selectedAdminChat, setSelectedAdminChat] = useState<number | null>(null);
+  const [adminChatMessages, setAdminChatMessages] = useState<ChatMessage[]>([]);
 
   const loadMe = useCallback(async () => {
     setLoading(true);
@@ -108,6 +121,12 @@ export default function AdminPage() {
       } else if (tab === 'users') {
         const data = await adminRequest<{ users: AdminUser[] }>(token || null, '/admin/users');
         setUsers(data.users);
+      } else if (tab === 'chats') {
+        const data = await adminRequest<{ conversations: AdminChatConversation[] }>(
+          token || null,
+          '/admin/chats'
+        );
+        setAdminChats(data.conversations);
       } else if (tab === 'actions') {
         const data = await adminRequest<{ actions: AdminAction[] }>(token || null, '/admin/actions');
         setActions(data.actions);
@@ -231,8 +250,23 @@ export default function AdminPage() {
 
   const isAdmin = me.role === 'admin';
   const tabs: Tab[] = isAdmin
-    ? ['stats', 'moderation', 'complaints', 'categories', 'rules', 'users', 'actions']
-    : ['moderation', 'complaints'];
+    ? ['stats', 'moderation', 'complaints', 'chats', 'categories', 'rules', 'users', 'actions']
+    : ['moderation', 'complaints', 'chats'];
+
+  async function toggleAdminChat(conversationId: number) {
+    if (selectedAdminChat === conversationId) {
+      setSelectedAdminChat(null);
+      setAdminChatMessages([]);
+      return;
+    }
+    try {
+      const data = await getAdminChatMessages(token || null, conversationId);
+      setSelectedAdminChat(conversationId);
+      setAdminChatMessages(data.messages);
+    } catch (cause) {
+      setError(localizeError(cause, 'admin.loginError'));
+    }
+  }
 
   return (
     <section>
@@ -282,6 +316,9 @@ export default function AdminPage() {
           </li>
           <li>
             <strong>{t('admin.tabs.users')}:</strong> {t('admin.help.users')}
+          </li>
+          <li>
+            <strong>{t('admin.tabs.chats')}:</strong> {t('admin.help.chats')}
           </li>
           <li>
             <strong>{t('admin.tabs.actions')}:</strong> {t('admin.help.actions')}
@@ -652,6 +689,59 @@ export default function AdminPage() {
                 </button>
               </article>
             ))}
+          </div>
+        </section>
+      ) : null}
+
+      {tab === 'chats' ? (
+        <section>
+          <h2>{t('admin.chats.title')}</h2>
+          {adminChats.length === 0 ? <p className="muted">{t('admin.chats.empty')}</p> : null}
+          <div className="sync-logs">
+            {adminChats.map((chat) => {
+              const names = chat.participants
+                .map((participant) => {
+                  const full = [participant.first_name, participant.last_name]
+                    .filter(Boolean)
+                    .join(' ')
+                    .trim();
+                  return full || (participant.username ? `@${participant.username}` : `id${participant.id}`);
+                })
+                .join(' ↔ ');
+              const open = selectedAdminChat === chat.id;
+              return (
+                <article key={chat.id} className="sync-log">
+                  <strong>#{chat.id}: {names}</strong>
+                  <p className="muted">
+                    {t('admin.chats.listings')}:{' '}
+                    {chat.listings.length
+                      ? chat.listings.map((item) => item.title).join(', ')
+                      : '—'}
+                  </p>
+                  <p className="muted">{t('admin.chats.messages', { count: chat.messageCount })}</p>
+                  {chat.lastMessage ? <p>{chat.lastMessage.body}</p> : null}
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => void toggleAdminChat(chat.id)}
+                  >
+                    {open ? t('admin.chats.close') : t('admin.chats.open')}
+                  </button>
+                  {open ? (
+                    <div className="admin-chat-messages">
+                      {adminChatMessages.map((message) => (
+                        <div key={message.id} className="admin-chat-message">
+                          <small>
+                            {message.senderId} · {new Date(message.createdAt).toLocaleString('ru-RU')}
+                          </small>
+                          {message.body}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
           </div>
         </section>
       ) : null}
