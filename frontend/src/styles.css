@@ -280,6 +280,17 @@ button:active { transform: translateY(1px); }
 .listing-body p { margin: 3px 0; color: var(--muted); font-size: 13px; }
 .listing-body .price { color: var(--accent); font-weight: 800; font-size: 15px; }
 .listing-body .seller { overflow-wrap: anywhere; }
+.seller-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: var(--accent-strong);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.seller-link:hover { color: var(--accent); }
 
 .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
 .badge {

@@ -16,6 +16,7 @@ export default function ListingCard({
   onHide,
   onDelete,
   onOpen,
+  onOpenSeller,
 }: {
   listing: Listing;
   canMarkSold?: boolean;
@@ -27,9 +28,13 @@ export default function ListingCard({
   onHide?: (listing: Listing) => void;
   onDelete?: (listing: Listing) => void;
   onOpen?: (listing: Listing) => void;
+  onOpenSeller?: (sellerId: string) => void;
 }) {
   const firstImage = listing.images[0];
   const price = listing.price === null ? t('listing.free') : t('listing.price', { amount: formatAmount(listing.price) });
+  const sellerLabel = listing.seller.username
+    ? `@${listing.seller.username}`
+    : listing.seller.first_name;
 
   return (
     <article
@@ -63,7 +68,21 @@ export default function ListingCard({
         </p>
         <p className="seller">
           {t('listing.seller')}:{' '}
-          {listing.seller.username ? `@${listing.seller.username}` : listing.seller.first_name}
+          {onOpenSeller ? (
+            <button
+              type="button"
+              className="seller-link"
+              aria-label={t('listing.openSeller')}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenSeller(listing.seller.id);
+              }}
+            >
+              {sellerLabel}
+            </button>
+          ) : (
+            sellerLabel
+          )}
         </p>
         {canMarkSold && !listing.is_sold && onMarkSold ? (
           <button

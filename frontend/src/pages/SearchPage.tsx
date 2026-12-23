@@ -9,7 +9,13 @@ function isAbortError(cause: unknown): boolean {
   return (cause as { name?: string } | null)?.name === 'AbortError';
 }
 
-export default function SearchPage({ onOpenListing }: { onOpenListing: (id: number) => void }) {
+export default function SearchPage({
+  onOpenListing,
+  onOpenSeller,
+}: {
+  onOpenListing: (id: number) => void;
+  onOpenSeller?: (sellerId: string) => void;
+}) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryCode, setCategoryCode] = useState('');
   const [subcategoryCode, setSubcategoryCode] = useState('');
@@ -163,7 +169,12 @@ export default function SearchPage({ onOpenListing }: { onOpenListing: (id: numb
 
       <div className="listing-list">
         {listings.map((listing) => (
-          <ListingCard key={listing.id} listing={listing} onOpen={() => onOpenListing(listing.id)} />
+          <ListingCard
+            key={listing.id}
+            listing={listing}
+            onOpen={() => onOpenListing(listing.id)}
+            onOpenSeller={onOpenSeller}
+          />
         ))}
       </div>
 

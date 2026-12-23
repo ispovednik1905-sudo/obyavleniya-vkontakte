@@ -203,11 +203,16 @@ export default function App() {
         ) : detailId ? (
           <ListingDetailPage id={detailId} onBack={closeDetail} onOpenSeller={openSeller} />
         ) : tab === 'search' ? (
-          <SearchPage onOpenListing={openListing} />
+          <SearchPage onOpenListing={openListing} onOpenSeller={openSeller} />
         ) : tab === 'create' ? (
           <CreatePage onOpenPrivacy={() => setPrivacyOpen(true)} />
         ) : tab === 'profile' ? (
-          <ProfilePage key={profileUserId || 'own'} userId={profileUserId} onOpenListing={openListing} />
+          <ProfilePage
+            key={profileUserId || 'own'}
+            userId={profileUserId}
+            onOpenListing={openListing}
+            onOpenSeller={openSeller}
+          />
         ) : (
           <AdminPage />
         )}

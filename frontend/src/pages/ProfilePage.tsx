@@ -20,9 +20,11 @@ type Seller = { id: string; username: string; first_name: string; photo_url: str
 export default function ProfilePage({
   userId,
   onOpenListing,
+  onOpenSeller,
 }: {
   userId?: string;
   onOpenListing: (id: number) => void;
+  onOpenSeller?: (sellerId: string) => void;
 }) {
   const toast = useToast();
   const ownId = currentVkUserId() || (DEMO_MODE ? '42' : '');
@@ -148,6 +150,7 @@ export default function ProfilePage({
             onHide={handleHide}
             onDelete={handleDelete}
             onOpen={() => onOpenListing(listing.id)}
+            onOpenSeller={onOpenSeller}
           />
         ))}
       </div>

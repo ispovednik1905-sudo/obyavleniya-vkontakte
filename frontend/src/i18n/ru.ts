@@ -58,6 +58,7 @@ export const ru: Record<string, string> = {
   'listing.sold': 'Продано',
   'listing.age': 'Возраст: {rating}',
   'listing.seller': 'Продавец',
+  'listing.openSeller': 'Открыть профиль продавца',
   'listing.phone': 'Телефон',
   'listing.category': 'Категория',
   'listing.notFound': 'Объявление не найдено',
