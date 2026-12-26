@@ -5,7 +5,12 @@ import { normalizePhone } from '../phone.js';
 import { LISTING_SELECT, mapListingRow } from '../listing-view.js';
 import { createMediaSigner } from '../media-url.js';
 import { enqueueActionTasks, enqueuePublishTasks, enqueueUpdateTasks } from '../publish-queue.js';
-import { getEffectiveAutoModerationEnabled, withRuntimeConfig } from '../settings.js';
+import {
+  getEffectiveAutoModerationEnabled,
+  getPublicationWindow,
+  withRuntimeConfig,
+} from '../settings.js';
+import { expectedPublicationAt } from '../publication-window.js';
 import { createListingBodySchema } from '../schemas.js';
 
 const UUID_PATTERN = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
@@ -368,6 +373,16 @@ export function registerListingRoutes(app, ctx) {
       );
       if (!result.rows.length) throw appErrors.listingNotFound();
       const row = result.rows[0];
+      const window = await getPublicationWindow(pool);
+      const scheduled = expectedPublicationAt(
+        {
+          ...row,
+          max_message_id: row.vk_post_id || row.max_message_id,
+          scheduled_publish_at: null,
+        },
+        new Date(),
+        window
+      );
       return {
         id: Number(row.id),
         status: row.status,
@@ -376,6 +391,7 @@ export function registerListingRoutes(app, ctx) {
         moderation_reason: row.moderation_reason || null,
         published: Boolean(row.vk_post_id),
         max_published: Boolean(row.max_message_id),
+        scheduled_publish_at: scheduled ? scheduled.toISOString() : null,
       };
     }
   );

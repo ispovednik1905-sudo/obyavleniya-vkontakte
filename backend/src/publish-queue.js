@@ -12,6 +12,8 @@ import {
 } from './max.js';
 import { isRetryableVkError } from './vk.js';
 import { backendMessages } from './i18n/ru.js';
+import { getPublicationWindow } from './settings.js';
+import { isWithinPublicationWindow, nextPublicationWindowOpen } from './publication-window.js';
 
 export const VK_GUID_TTL_MS = 60 * 60 * 1000;
 
@@ -554,6 +556,24 @@ async function handleJob(job, ctx) {
 
 export async function processNextJob(ctx) {
   const { pool } = ctx;
+  const window = await getPublicationWindow(pool);
+  if (window.enabled) {
+    const now = new Date();
+    if (!isWithinPublicationWindow(now, window)) {
+      const nextOpen = nextPublicationWindowOpen(now, window);
+      await pool.query(
+        `UPDATE publish_queue
+         SET next_retry_at = $2, updated_at = NOW()
+         WHERE id IN (
+           SELECT id FROM publish_queue
+           WHERE status = 'pending' AND action = 'publish' AND next_retry_at <= NOW()
+           ORDER BY id
+           LIMIT 50
+         )`,
+        [nextOpen.toISOString()]
+      );
+    }
+  }
   const claimed = await pool.query(
     `WITH next AS (
        SELECT id FROM publish_queue

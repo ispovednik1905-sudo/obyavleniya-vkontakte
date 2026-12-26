@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { appErrors } from '../errors.js';
 import { LISTING_SELECT, mapListingDetail, mapListingRow } from '../listing-view.js';
 import { createMediaSigner } from '../media-url.js';
-import { getEffectiveMaxCrosspostEnabled } from '../settings.js';
+import { getEffectiveMaxCrosspostEnabled, getPublicationWindow } from '../settings.js';
 import { listListingsQuerySchema, listingDetailSchema, listingListSchema } from '../schemas.js';
 
 const VISIBLE_CONDITION = "l.status = 'published' AND l.moderation_status = 'approved'";
@@ -81,6 +81,8 @@ export function registerPublicRoutes(app, ctx) {
       categoriesVersion: version,
       vkAppId: config.vkAppId,
       maxCrosspostEnabled: await getEffectiveMaxCrosspostEnabled(pool, config),
+      publicationWindow: await getPublicationWindow(pool),
+      serverTime: new Date().toISOString(),
       requireGroupMembership: Boolean(config.vkRequireMembership),
       vkGroupId: config.vkGroupId || null,
       vkGroupName: config.vkGroupName || '',

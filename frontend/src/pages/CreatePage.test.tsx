@@ -156,6 +156,7 @@ describe('CreatePage clientRequestId lifecycle', () => {
       moderation_reason: 'manual',
       published: false,
       max_published: false,
+      scheduled_publish_at: null,
     });
 
     renderPage();

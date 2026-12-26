@@ -207,6 +207,17 @@ export const adminSettingsPatchSchema = {
     autoModerationEnabled: { type: 'boolean' },
     maxBotToken: { type: 'string', maxLength: 2000 },
     maxPublishChatId: { type: 'string', maxLength: 128 },
+    publicationWindow: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['enabled', 'start', 'end', 'timezone'],
+      properties: {
+        enabled: { type: 'boolean' },
+        start: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' },
+        end: { type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' },
+        timezone: { type: 'string', minLength: 1, maxLength: 64 },
+      },
+    },
   },
 };
 

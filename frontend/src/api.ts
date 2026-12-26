@@ -188,6 +188,7 @@ export async function getListingStatus(id: number): Promise<ListingStatus> {
       moderation_reason: null,
       published: true,
       max_published: false,
+      scheduled_publish_at: null,
     };
   }
   return request<ListingStatus>(`/listings/${id}/status`, { headers: authHeaders() });

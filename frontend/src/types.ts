@@ -53,6 +53,14 @@ export type ListingStatus = {
   moderation_reason: string | null;
   published: boolean;
   max_published: boolean;
+  scheduled_publish_at: string | null;
+};
+
+export type PublicationWindow = {
+  enabled: boolean;
+  start: string;
+  end: string;
+  timezone: string;
 };
 
 export type PublicConfig = {
@@ -60,6 +68,8 @@ export type PublicConfig = {
   categoriesVersion: string;
   vkAppId: number | null;
   maxCrosspostEnabled: boolean;
+  publicationWindow?: PublicationWindow;
+  serverTime?: string;
   requireGroupMembership?: boolean;
   vkGroupId?: number | null;
   vkGroupName?: string;
@@ -188,6 +198,7 @@ export type AdminSettings = {
   autoModeration: {
     enabled: boolean;
   };
+  publicationWindow?: PublicationWindow;
 };
 
 export type VkIdStatus = {
