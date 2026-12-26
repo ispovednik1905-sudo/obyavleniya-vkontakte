@@ -1,10 +1,17 @@
 import crypto from 'node:crypto';
+import {
+  DEFAULT_PUBLICATION_WINDOW,
+  isValidTimeZone,
+  isValidWindowTime,
+  normalizePublicationWindow,
+} from './publication-window.js';
 
 export const SETTING_KEYS = {
   maxCrosspostEnabled: 'max_crosspost_enabled',
   autoModerationEnabled: 'auto_moderation_enabled',
   maxBotToken: 'max_bot_token',
   maxPublishChatId: 'max_publish_chat_id',
+  publicationWindow: 'publication_window',
 };
 
 function deriveKey(source) {
@@ -130,6 +137,38 @@ export async function withRuntimeConfig(db, config) {
   };
 }
 
+export async function getPublicationWindow(db) {
+  let raw;
+  try {
+    raw = await readSettingRaw(db, SETTING_KEYS.publicationWindow);
+  } catch {
+    raw = null;
+  }
+  if (!raw) return { ...DEFAULT_PUBLICATION_WINDOW };
+  try {
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return normalizePublicationWindow(parsed);
+  } catch {
+    return { ...DEFAULT_PUBLICATION_WINDOW };
+  }
+}
+
+export async function setPublicationWindow(db, input) {
+  const source = input && typeof input === 'object' ? input : {};
+  if (source.start !== undefined && !isValidWindowTime(source.start)) {
+    throw Object.assign(new Error('Invalid publication window start time'), { code: 'window.time_invalid' });
+  }
+  if (source.end !== undefined && !isValidWindowTime(source.end)) {
+    throw Object.assign(new Error('Invalid publication window end time'), { code: 'window.time_invalid' });
+  }
+  if (source.timezone !== undefined && !isValidTimeZone(source.timezone)) {
+    throw Object.assign(new Error('Invalid publication window timezone'), { code: 'window.timezone_invalid' });
+  }
+  const window = normalizePublicationWindow(source);
+  await writeSetting(db, SETTING_KEYS.publicationWindow, JSON.stringify(window));
+  return window;
+}
+
 export async function getAdminSettings(db, config) {
   const max = await getEffectiveMaxSettings(db, config);
   const autoModerationEnabled = await getEffectiveAutoModerationEnabled(db, config);
@@ -144,5 +183,6 @@ export async function getAdminSettings(db, config) {
     autoModeration: {
       enabled: autoModerationEnabled,
     },
+    publicationWindow: await getPublicationWindow(db),
   };
 }

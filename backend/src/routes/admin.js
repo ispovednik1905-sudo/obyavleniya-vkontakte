@@ -14,9 +14,11 @@ import {
   getAdminSettings,
   getEffectiveMaxSettings,
   SETTING_KEYS,
+  setPublicationWindow,
   writeSecretSetting,
   writeSetting,
 } from '../settings.js';
+import { isValidTimeZone } from '../publication-window.js';
 
 function categoryResponse(row) {
   return {
@@ -164,6 +166,12 @@ export function registerAdminRoutes(app, ctx) {
           body.autoModerationEnabled
         );
         audit.autoModerationEnabled = body.autoModerationEnabled;
+      }
+      if (body.publicationWindow !== undefined) {
+        if (!isValidTimeZone(body.publicationWindow.timezone)) {
+          throw appErrors.validationField('timezone', 'Invalid timezone');
+        }
+        audit.publicationWindow = await setPublicationWindow(pool, body.publicationWindow);
       }
       await logAction(authInfo, 'settings.updated', 'settings', 'app', audit);
       return getAdminSettings(pool, ctx.config);

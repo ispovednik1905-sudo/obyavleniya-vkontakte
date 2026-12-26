@@ -13,6 +13,7 @@ import type {
   Complaint,
   ListingDetail,
   ModerationRule,
+  PublicationWindow,
   VkIdStatus,
 } from '../types';
 
@@ -43,6 +44,12 @@ export default function AdminPage() {
   const [maxTokenInput, setMaxTokenInput] = useState('');
   const [maxChatIdInput, setMaxChatIdInput] = useState('');
   const [settingsNotice, setSettingsNotice] = useState<string | null>(null);
+  const [publicationWindowForm, setPublicationWindowForm] = useState<PublicationWindow>({
+    enabled: true,
+    start: '08:00',
+    end: '20:00',
+    timezone: 'Asia/Krasnoyarsk',
+  });
   const [vkId, setVkId] = useState<VkIdStatus | null>(null);
   const [vkIdAuthUrl, setVkIdAuthUrl] = useState<string | null>(null);
   const [categories, setCategories] = useState<AdminCategory[]>([]);
@@ -111,6 +118,9 @@ export default function AdminPage() {
         setStats(statsData);
         setSettings(settingsData);
         setMaxChatIdInput(settingsData.maxCrosspost.chatId || '');
+        if (settingsData.publicationWindow) {
+          setPublicationWindowForm(settingsData.publicationWindow);
+        }
         setVkId(vkIdStatus);
       } else if (tab === 'categories') {
         const data = await adminRequest<{ categories: AdminCategory[] }>(token || null, '/admin/categories');
@@ -205,6 +215,15 @@ export default function AdminPage() {
       setMaxTokenInput('');
       setSettingsNotice(t('admin.settings.maxSaved'));
     }
+  }
+
+  async function savePublicationWindow(event: FormEvent) {
+    event.preventDefault();
+    setSettingsNotice(null);
+    const ok = await act('/admin/settings', 'PATCH', {
+      publicationWindow: publicationWindowForm,
+    });
+    if (ok) setSettingsNotice(t('admin.settings.windowSaved'));
   }
 
   if (loading) return <p className="muted">{t('common.loading')}</p>;
@@ -403,6 +422,53 @@ export default function AdminPage() {
                 />
                 <span>{t('admin.settings.autoModerationToggle')}</span>
               </label>
+              <h4>{t('admin.settings.windowTitle')}</h4>
+              <form className="sync-form" onSubmit={(event) => void savePublicationWindow(event)}>
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    checked={publicationWindowForm.enabled}
+                    onChange={(event) =>
+                      setPublicationWindowForm({
+                        ...publicationWindowForm,
+                        enabled: event.target.checked,
+                      })
+                    }
+                  />
+                  <span>{t('admin.settings.windowEnabled')}</span>
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={publicationWindowForm.start}
+                  aria-label={t('admin.settings.windowStart')}
+                  onChange={(event) =>
+                    setPublicationWindowForm({ ...publicationWindowForm, start: event.target.value })
+                  }
+                />
+                <input
+                  type="time"
+                  required
+                  value={publicationWindowForm.end}
+                  aria-label={t('admin.settings.windowEnd')}
+                  onChange={(event) =>
+                    setPublicationWindowForm({ ...publicationWindowForm, end: event.target.value })
+                  }
+                />
+                <input
+                  required
+                  value={publicationWindowForm.timezone}
+                  aria-label={t('admin.settings.windowTimezone')}
+                  onChange={(event) =>
+                    setPublicationWindowForm({
+                      ...publicationWindowForm,
+                      timezone: event.target.value,
+                    })
+                  }
+                />
+                <p className="muted">{t('admin.settings.windowHint')}</p>
+                <button type="submit">{t('admin.settings.windowSave')}</button>
+              </form>
             </div>
           ) : null}
           {vkId ? (

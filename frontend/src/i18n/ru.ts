@@ -127,6 +127,10 @@ export const ru: Record<string, string> = {
   'create.uploadingProgress': 'Загружаем фотографии… {current} из {total}',
   'create.publishing': 'Публикуется…',
   'create.published': 'Объявление опубликовано',
+  'create.scheduled': 'Объявление принято и выйдет {time} ({timezone})',
+  'publication.windowNotice':
+    '📅 Объявления публикуются ежедневно с {start} до {end} ({timezone}). Если подать объявление вне графика, оно выйдет в {start} следующего окна.',
+  'publication.timezone.krasnoyarsk': 'Красноярск',
   'create.moderationPending':
     'Объявление отправлено на проверку. После одобрения оно появится в поиске и будет опубликовано.',
   'create.publishingDelayed': 'Публикация занимает больше времени. Объявление появится позже.',
@@ -198,6 +202,15 @@ export const ru: Record<string, string> = {
   'admin.settings.maxEmpty': 'Укажите токен бота или ID чата MAX',
   'admin.settings.maxToggle': 'Включить MAX-кросспост',
   'admin.settings.autoModerationToggle': 'Автоматическая модерация новых объявлений',
+  'admin.settings.windowTitle': 'Окно публикации объявлений',
+  'admin.settings.windowHint':
+    'Объявления принимаются и проходят модерацию круглосуточно, но публикуются только с начала по конец окна. Вне окна объявление выйдет в начале следующего окна. Пример пояса: Asia/Krasnoyarsk.',
+  'admin.settings.windowEnabled': 'Ограничивать публикацию по расписанию',
+  'admin.settings.windowStart': 'Начало окна',
+  'admin.settings.windowEnd': 'Конец окна',
+  'admin.settings.windowTimezone': 'Часовой пояс (IANA)',
+  'admin.settings.windowSave': 'Сохранить расписание',
+  'admin.settings.windowSaved': 'Расписание публикаций сохранено',
   'admin.vkId.title': 'Публикация во ВКонтакте (VK ID OAuth)',
   'admin.vkId.status': 'Статус',
   'admin.vkId.connected': 'VK ID подключён',
